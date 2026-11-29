@@ -1,0 +1,33 @@
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {runInNewContext} from 'node:vm';
+const android='../app/src/main/java/com/jpsums/zenix/';
+const source=path=>readFileSync(new URL(path,import.meta.url),'utf8');
+test('Active tasks is a non-exported native page launched behind the existing foreground lock checks',()=>{
+  const manifest=source('../app/src/main/AndroidManifest.xml');
+  const bridge=source(android+'ZenixBridge.kt');
+  const ui=source(android+'ActiveTasksActivity.kt');
+  assert.match(manifest,/android:name="\.ActiveTasksActivity" android:exported="false" android:excludeFromRecents="true"/);
+  assert.match(bridge,/activity\.isLocked\(\)[\s\S]*?!activity\.hasWindowFocus\(\)[\s\S]*?if \(mode == "tasks"\)[\s\S]*?ActiveTasksActivity::class\.java/);
+  assert.match(ui,/FLAG_SECURE/);
+  assert.match(ui,/setPositiveButton\("Cancel task"\)[\s\S]*?operation\(\)/);
+  assert.match(ui,/ReplyWatchStore\.cancelMatching\(this, watch\.id\)/);
+  assert.match(ui,/ReminderStore\.cancelMatching\(this, item\.id, item\.serialized\)/);
+  assert.match(ui,/current\?\.toString\(\) == fingerprint && Routines\.delete\(this, id\)/);
+  assert.match(ui,/AutopilotJob\.cancelOne\(this, item\.id\)/);
+});
+test('native-cancelled rules are pruned from a stale foreground list, without altering other checks',()=>{
+  const html=source('../app/src/main/assets/index.html');
+  const init=html.slice(html.indexOf('function removeCancelledRules290('),html.indexOf('function drawRules('));
+  const input=[{id:'removed'},{id:'remaining'}];
+  const stored=[];
+  const env={IS_APP:true,Native:{cancelledAutopilot290:()=>'["removed"]'},nextRules:input,store:{set:(k,v)=>stored.push([k,...v])}};
+  runInNewContext(init+'\nremoveCancelledRules290();',env);
+  assert.equal(env.nextRules.length,1);
+  assert.equal(env.nextRules[0].id,'remaining');
+  assert.deepEqual(stored,[['conditionalRules',{id:'remaining'}]]);
+  const native=source(android+'AutopilotJob.kt');
+  assert.match(native,/runsNotCancelled\(c, incoming\)/);
+  assert.match(native,/synchronized\(Companion\)[\s\S]*?runsNotCancelled\(this,/);
+});

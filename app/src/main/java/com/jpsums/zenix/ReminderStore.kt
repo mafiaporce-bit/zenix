@@ -17,6 +17,29 @@ internal object ReminderStore {
         check(prefs(c).edit().putString(id.toString(), data.toString()).commit()) { "Reminder storage unavailable" }
     }
     fun remove(c: Context, id: Int) { prefs(c).edit().remove(id.toString()).apply() }
+    internal data class PendingTask(val id: Int, val at: Long, val text: String, val serialized: String)
+
+    internal fun pendingTasks(c: Context): List<PendingTask> = prefs(c).all.mapNotNull { (key, raw) ->
+        try {
+            val id = key.toInt()
+            val serialized = raw as String
+            val row = JSONObject(serialized)
+            PendingTask(id, row.getLong("at"), row.optString("text", "Reminder").take(300), serialized)
+        } catch (_: Exception) { null }
+    }.sortedBy { it.at }
+
+    internal fun cancelMatching(c: Context, id: Int, serialized: String): Boolean {
+        val p = prefs(c)
+        if (p.getString(id.toString(), null) != serialized) return false
+        val pi = PendingIntent.getBroadcast(c, id, Intent(c, ReminderReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        if (pi != null) {
+            c.getSystemService(AlarmManager::class.java).cancel(pi)
+            pi.cancel()
+        }
+        return p.edit().remove(id.toString()).commit()
+    }
+
     fun restore(c: Context) {
         val am = c.getSystemService(AlarmManager::class.java)
         for ((key, value) in prefs(c).all) try {

@@ -22,6 +22,7 @@ import androidx.webkit.WebViewAssetLoader
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
+    private lateinit var zenixBridge: ZenixBridge
     lateinit var brain: OfflineBrain
     lateinit var updater: Updater
     lateinit var ears: DeepgramEars
@@ -43,6 +44,9 @@ class MainActivity : Activity() {
         @Volatile var inForeground = false
         private const val PERM_REQUEST = 42
         private const val PERM_GEO = 43
+        const val PICK_OPENAI_ANSWER = 98
+        const val PICK_GMAIL_ANSWER = 96
+        const val PICK_CALENDAR_ANSWER = 97
         private const val PICK_BACKUP = 77
         private const val PICK_RING = 78
         private const val PICK_VISION = 79
@@ -89,7 +93,8 @@ class MainActivity : Activity() {
         brain = OfflineBrain(this)
         updater = Updater(this)
         ears = DeepgramEars(this)
-        webView.addJavascriptInterface(ZenixBridge(this), "ZenixNative")
+        zenixBridge = ZenixBridge(this)
+        webView.addJavascriptInterface(zenixBridge, "ZenixNative")
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -265,6 +270,36 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_CALENDAR_ANSWER) {
+            if (resultCode == RESULT_OK && !isLocked()) {
+                val answer = data?.getStringExtra(CalendarAgendaActivity.EXTRA_RESULT)
+                if (answer != null && answer.length <= 12000) {
+                    runJs("window.zenixCalendarAnswer && window.zenixCalendarAnswer(" +
+                        org.json.JSONObject.quote(answer) + ")")
+                }
+            }
+            return
+        }
+        if (requestCode == PICK_OPENAI_ANSWER) {
+            if (resultCode == RESULT_OK && !isLocked()) {
+                val answer = data?.getStringExtra(OpenAiAskActivity.EXTRA_ANSWER)
+                if (answer != null && answer.length <= 14100) {
+                    runJs("window.zenixOpenAiAnswer && window.zenixOpenAiAnswer(" +
+                        org.json.JSONObject.quote(answer) + ")")
+                }
+            }
+            return
+        }
+        if (requestCode == PICK_GMAIL_ANSWER) {
+            if (resultCode == RESULT_OK && !isLocked()) {
+                val answer = data?.getStringExtra(GmailActivity.EXTRA_ANSWER)
+                if (answer != null && answer.length <= 1800) {
+                    val json = org.json.JSONObject.quote(answer)
+                    runJs("window.zenixGmailAnswer && window.zenixGmailAnswer(" + json + ")")
+                }
+            }
+            return
+        }
         if (requestCode == PICK_VISION) {
             val uri = data?.data
             imagePicker?.onReceiveValue(if (resultCode == RESULT_OK && uri != null && uri.scheme == "content") arrayOf(uri) else null)
@@ -333,7 +368,10 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        runJs("window.zenixClearGmailAnswer && window.zenixClearGmailAnswer()")
         inForeground = false
+        if (::zenixBridge.isInitialized) zenixBridge.cancelPrivateVoice()
+        runJs("window.zenixPrivateVoiceDeactivate && window.zenixPrivateVoiceDeactivate()")
         VoiceService.current?.showOrb()
         super.onPause()
     }

@@ -28,11 +28,12 @@ class AutopilotJob : JobService() {
         private fun prefs(c: Context) = c.getSharedPreferences("autopilot290", Context.MODE_PRIVATE)
 
         /** Saves the rules the page shows and (re)schedules the background check. An empty list stops it. */
-        fun save(c: Context, raw: String): Boolean {
+        @Synchronized fun save(c: Context, raw: String): Boolean {
             if (raw.length > 40000) return false
             return try {
-                val a = JSONArray(raw)
-                if (a.length() > 50) return false
+                val incoming = JSONArray(raw)
+                if (incoming.length() > 50) return false
+                val a = runsNotCancelled(c, incoming)
                 val ids = HashSet<String>()
                 var armed = 0
                 for (i in 0 until a.length()) {
@@ -54,6 +55,65 @@ class AutopilotJob : JobService() {
         }
 
         fun fired(c: Context): String = JSONArray(prefs(c).getStringSet("fired", emptySet())!!.toList()).toString()
+
+        private fun cancelled(c: Context): List<String> = try {
+            val a = JSONArray(prefs(c).getString("cancelled", "[]"))
+            (0 until a.length()).map { a.getString(it) }
+        } catch (_: Exception) { emptyList() }
+
+        internal fun cancelledJson(c: Context) = JSONArray(cancelled(c)).toString()
+
+        private fun runsNotCancelled(c: Context, raw: JSONArray): JSONArray {
+            val deny = cancelled(c).toSet()
+            return JSONArray().apply {
+                for (i in 0 until raw.length()) {
+                    val row = raw.getJSONObject(i)
+                    if (row.optString("id") !in deny) put(row)
+                }
+            }
+        }
+
+        internal data class Task(val id: String, val kind: String, val text: String, val scheduled: Boolean,
+            val notificationsReady: Boolean, val awaitingChange: Boolean, val checked: Long)
+
+        @Synchronized internal fun pendingTasks(c: Context): List<Task> = try {
+            val p = prefs(c)
+            val rows = JSONArray(p.getString("rules", "[]"))
+            val seen = p.getStringSet("seen", emptySet()).orEmpty()
+            val fired = p.getStringSet("fired", emptySet()).orEmpty()
+            val cancelled = cancelled(c).toSet()
+            val nm = c.getSystemService(NotificationManager::class.java)
+            val canNotify = nm.areNotificationsEnabled() &&
+                nm.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+            val scheduled = c.getSystemService(JobScheduler::class.java).getPendingJob(ID) != null
+            (0 until rows.length()).mapNotNull { i ->
+                val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                val id = row.optString("id")
+                if (id.isBlank() || id in fired || id in cancelled || row.optBoolean("fired")) null
+                else Task(id, row.optString("kind"), row.optString("text").take(300), scheduled,
+                    canNotify, !row.optBoolean("seen", true) && id !in seen, p.getLong("checked", 0L))
+            }
+        } catch (_: Exception) { emptyList() }
+
+        // Keep recent cancellation IDs so a stale Android WebView cannot restore a canceled check.
+        @Synchronized internal fun cancelOne(c: Context, id: String): Boolean {
+            if (pendingTasks(c).none { it.id == id }) return false
+            val p = prefs(c)
+            val raw = JSONArray(p.getString("rules", "[]"))
+            val kept = JSONArray()
+            for (i in 0 until raw.length()) {
+                val row = raw.optJSONObject(i) ?: continue
+                if (row.optString("id") != id) kept.put(row)
+            }
+            val tombstones = (cancelled(c).filter { it != id } + id).takeLast(500)
+            val seen = p.getStringSet("seen", emptySet()).orEmpty() - id
+            val fired = p.getStringSet("fired", emptySet()).orEmpty() - id
+            if (!p.edit().putString("rules", kept.toString()).putString("cancelled", JSONArray(tombstones).toString())
+                    .putStringSet("seen", seen).putStringSet("fired", fired).commit()) return false
+            if (pendingTasks(c).isEmpty()) c.getSystemService(JobScheduler::class.java).cancel(ID)
+            return true
+        }
+
 
         /** One real request: does the internet answer? (true / false, or null when that could not be told) */
         private fun internetWorks(): Boolean? {
@@ -85,33 +145,41 @@ class AutopilotJob : JobService() {
     }
 
     private fun runCheck() {
-        val p = prefs(this)
-        val a = JSONArray(p.getString("rules", "[]"))
-        val done = p.getStringSet("fired", emptySet())!!.toMutableSet()
-        var waiting = false
-        for (i in 0 until a.length()) { val r = a.getJSONObject(i); if (!r.optBoolean("fired") && r.optString("id") !in done) waiting = true }
-        if (!waiting) { getSystemService(JobScheduler::class.java).cancel(ID); return }
+        // Do not hold the task lock during a network request. Reload current rules after it.
+        if (pendingTasks(this).isEmpty()) return
         val nm = getSystemService(NotificationManager::class.java)
-        if (!nm.areNotificationsEnabled()) return   // nothing could be shown: keep the rules for later
+        if (!nm.areNotificationsEnabled()) return
         val online = internetWorks() ?: return
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Zenix Autopilot", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = android.app.PendingIntent.getActivity(this, 0, android.content.Intent(this, MainActivity::class.java),
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-        val seen = p.getStringSet("seen", emptySet())!!.toMutableSet()
-        for (i in 0 until a.length()) {
-            val r = a.getJSONObject(i); val id = r.getString("id")
-            if (id in done || r.optBoolean("fired")) continue
-            // a rule waits for a change: "when the internet is back" needs the internet to have been seen gone first
-            if ((r.getString("kind") == "online") != online) { if (seen.add(id)) p.edit().putStringSet("seen", seen.toSet()).commit(); continue }
-            if (!r.optBoolean("seen", true) && id !in seen) continue
-            val text = r.getString("text")
-            val n = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle(if (online) "The internet is back" else "The internet is gone")
-                .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open).build()
-            try { nm.notify(id.hashCode(), n) } catch (_: SecurityException) { continue }
-            done.add(id)
-            p.edit().putStringSet("fired", done.toSet()).commit()
+        synchronized(Companion) {
+            if (stopped) return
+            val p = prefs(this)
+            val a = runsNotCancelled(this, JSONArray(p.getString("rules", "[]")))
+            val done = p.getStringSet("fired", emptySet()).orEmpty().toMutableSet()
+            val seen = p.getStringSet("seen", emptySet()).orEmpty().toMutableSet()
+            p.edit().putLong("checked", System.currentTimeMillis()).apply()
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Zenix Autopilot", NotificationManager.IMPORTANCE_DEFAULT))
+            if (nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return
+            val open = PendingIntent.getActivity(this, 0, android.content.Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            for (i in 0 until a.length()) {
+                val r = a.getJSONObject(i)
+                val id = r.getString("id")
+                if (id in done || r.optBoolean("fired")) continue
+                if ((r.getString("kind") == "online") != online) {
+                    if (seen.add(id)) p.edit().putStringSet("seen", seen.toSet()).commit()
+                    continue
+                }
+                if (!r.optBoolean("seen", true) && id !in seen) continue
+                val text = r.getString("text")
+                val n = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notify)
+                    .setContentTitle(if (online) "The internet is back" else "The internet is gone")
+                    .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+                    .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open).build()
+                try { nm.notify(id.hashCode(), n) } catch (_: SecurityException) { continue }
+                done.add(id)
+                p.edit().putStringSet("fired", done.toSet()).commit()
+            }
+            if (pendingTasks(this).isEmpty()) getSystemService(JobScheduler::class.java).cancel(ID)
         }
     }
 

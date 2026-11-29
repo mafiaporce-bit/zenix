@@ -72,6 +72,15 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".ActiveTasksActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".CalendarAgendaActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".DriveLookupActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".DraftApprovalActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".OpenAiAskActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".ShiftBriefingActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".GmailActivity" android:exported="false" android:excludeFromRecents="true" />
+        <service android:name=".GmailReplyJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
+
         <receiver android:name=".ReminderReceiver" android:exported="false" />
         <service android:name=".AutopilotJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
 

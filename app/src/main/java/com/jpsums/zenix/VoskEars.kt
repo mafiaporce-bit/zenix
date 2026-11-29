@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
  * understand whole sentences with no internet even when the phone has no offline voice pack.
  * Talks to the page the same way the phone's listener does (zenixOnListening / Partial / Speech / SpeechError).
  */
-class VoskEars(private val activity: MainActivity) {
+class VoskEars(private val activity: MainActivity, private val privateCommand: Boolean = false) {
     private val main = Handler(Looper.getMainLooper())
     private var speech: SpeechService? = null
     private var rec: Recognizer? = null
@@ -28,7 +28,15 @@ class VoskEars(private val activity: MainActivity) {
     fun ready(): Boolean = WakeWordService.modelReady(activity)
 
     private fun js(code: String) = activity.runJs(code)
-    private fun err(code: Int) = js("window.zenixOnSpeechError && window.zenixOnSpeechError($code)")
+    private fun event(name: String, args: String = "") {
+        if (privateCommand && (!MainActivity.inForeground || activity.isLocked())) {
+            cancel()
+            return
+        }
+        val fn = if (privateCommand) "zenixPrivateVoice" + name else "zenixOn" + name
+        js("window.$fn && window.$fn($args)")
+    }
+    private fun err(code: Int) = event("SpeechError", code.toString())
 
     /** pre = the last moments of sound another listener heard before it failed, so the start of a command isn't lost. */
     fun start(pre: ShortArray? = null) = main.post {
@@ -43,12 +51,15 @@ class VoskEars(private val activity: MainActivity) {
                 var early = ""
                 if (pre != null && pre.size > 3200) try { if (r.acceptWaveForm(pre, pre.size)) early = words(r.result, "text") } catch (_: Throwable) { }
                 main.post {
-                    if (my != session) { try { r.close() } catch (_: Exception) { }; return@post }
+                    if (my != session || (privateCommand && (!MainActivity.inForeground || activity.isLocked()))) {
+                        try { r.close() } catch (_: Exception) { }
+                        return@post
+                    }
                     if (early.isNotEmpty() && early !in noise) {   // the whole command was already in those last moments
                         try { r.close() } catch (_: Exception) { }
                         delivered = true
                         js("window.zenixConf && window.zenixConf(1, true)")
-                        js("window.zenixOnSpeech && window.zenixOnSpeech(${JSONObject.quote(early)})")
+                        event("Speech", JSONObject.quote(early))
                         return@post
                     }
                     try {
@@ -56,7 +67,7 @@ class VoskEars(private val activity: MainActivity) {
                         delivered = false; lastPartial = ""; fromPre = pre != null && pre.size > 3200
                         s.startListening(listener(my))
                         speech = s; rec = r
-                        js("window.zenixOnListening && window.zenixOnListening()")
+                        event("Listening")
                     } catch (e: Exception) { try { r.close() } catch (_: Exception) { }; err(3) }   // the microphone is busy
                 }
             } catch (e: Throwable) { main.post { if (my == session) err(-2) } }
@@ -73,7 +84,7 @@ class VoskEars(private val activity: MainActivity) {
             val t = words(hypothesis, "partial")
             if (t.isEmpty() || t == lastPartial || t in noise) return
             lastPartial = t
-            js("window.zenixOnPartial && window.zenixOnPartial(${JSONObject.quote(t)})")
+            if (!privateCommand) event("Partial", JSONObject.quote(t))
         }
         // a pause after speaking: that's the sentence
         override fun onResult(hypothesis: String?) {
@@ -101,9 +112,10 @@ class VoskEars(private val activity: MainActivity) {
     private fun deliver(text: String, conf: Double = 1.0) {
         delivered = true
         stopEngine()
-        js("window.zenixConf && window.zenixConf(${"%.2f".format(java.util.Locale.US, conf)}, $fromPre)")
+        val confidence = "%.2f".format(java.util.Locale.US, conf)
+        if (!privateCommand) js("window.zenixConf && window.zenixConf($confidence, $fromPre)")
         fromPre = false
-        js("window.zenixOnSpeech && window.zenixOnSpeech(${JSONObject.quote(text)})")
+        event("Speech", JSONObject.quote(text) + if (privateCommand) ", $confidence" else "")
     }
 
     /** Stop now and hand over what was heard so far. */

@@ -50,11 +50,14 @@ class ZenixBridge(private val activity: MainActivity) {
     @JavascriptInterface fun hasMicPermission(): String = has(Manifest.permission.RECORD_AUDIO).toString()
     @JavascriptInterface fun requestPermissions(): String { activity.runOnUiThread { activity.requestAllPermissions() }; return ok("Asking for permissions.") }
     // API keys: kept encrypted by the phone's own key store (never in plain storage, never in a backup of the page)
-    @JavascriptInterface fun secretGet(name: String): String = SecretStore.get(activity, name)
-    @JavascriptInterface fun secretSet(name: String, value: String): String = SecretStore.put(activity, name, value).toString()
+    @JavascriptInterface fun secretGet(name: String): String = if (name == OpenAiAskActivity.SECRET) "" else SecretStore.get(activity, name)
+    @JavascriptInterface fun secretSet(name: String, value: String): String = if (name == OpenAiAskActivity.SECRET) "false" else SecretStore.put(activity, name, value).toString()
     // Autopilot: "when the internet is back / gone, remind me…" checked in the background
     @JavascriptInterface fun saveAutopilot290(raw: String): String = if (AutopilotJob.save(activity, raw)) "true" else "false"
     @JavascriptInterface fun firedAutopilot290(): String = AutopilotJob.fired(activity)
+    @JavascriptInterface fun cancelledAutopilot290(): String =
+        if (activity.isLocked()) "[]" else AutopilotJob.cancelledJson(activity)
+
     @JavascriptInterface fun keepAwake(on: String): String { activity.setKeepAwake(on == "true"); return ok("ok") }
 
     /** Saves the PIN-locked backup into Downloads/Zenix (survives clearing Zenix's data). */
@@ -300,6 +303,27 @@ class ZenixBridge(private val activity: MainActivity) {
     @JavascriptInterface fun stopListening(): String { activity.brain.stopListening(); localEars.cancel(); return ok("stopped") }
     // Zenix's own offline ears (the "Hey Zenix" listener, hearing whole sentences): for phones with no offline voice pack
     private val localEars by lazy { VoskEars(activity) }
+    private var privateEars: VoskEars? = null
+    @JavascriptInterface fun startPrivateVoice(): String {
+        if (activity.isLocked() || !MainActivity.inForeground) return fail("Open ZENIX and unlock the phone first.")
+        if (!has(Manifest.permission.RECORD_AUDIO)) return fail("Allow microphone access in Android Settings to use private voice.")
+        if (!WakeWordService.modelReady(activity)) return fail("Download the on-device speech model from Hey ZENIX settings first.")
+        activity.runOnUiThread {
+            if (activity.isLocked() || !MainActivity.inForeground || !activity.hasWindowFocus()) return@runOnUiThread
+            privateEars?.cancel()
+            privateEars = VoskEars(activity, privateCommand = true).also { it.start() }
+        }
+        return ok("Opening on-device microphone")
+    }
+    @JavascriptInterface fun stopPrivateVoice(): String {
+        activity.runOnUiThread { cancelPrivateVoice() }
+        return ok("Closed on-device microphone")
+    }
+    internal fun cancelPrivateVoice() {
+        privateEars?.cancel()
+        privateEars = null
+    }
+
     @JavascriptInterface fun localEarsReady(): String = localEars.ready().toString()
     @JavascriptInterface fun startListeningLocal(): String { activity.brain.stopListening(); localEars.start(); return ok("listening") }
     /** Same, but first hands over the last few seconds the online listener heard before its line died. */
@@ -346,6 +370,75 @@ class ZenixBridge(private val activity: MainActivity) {
     @JavascriptInterface fun voiceSet(key: String, value: String): String { VoiceId.set(activity, key, value); return VoiceId.status(activity) }
     @JavascriptInterface fun voiceForget(): String { VoiceId.forget(activity); return VoiceId.status(activity) }
     @JavascriptInterface fun wakeSens(level: String): String { WakeWordService.setSens(activity, level); return ok(WakeWordService.sens(activity)) }
+    // The bridge can only open the native screen. It never authorizes or reads Gmail.
+    @JavascriptInterface fun openGmailSearch(query: String) {
+        activity.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed || activity.isLocked() ||
+                !MainActivity.inForeground || !activity.hasWindowFocus()) return@runOnUiThread
+            activity.startActivity(android.content.Intent(activity, GmailActivity::class.java)
+                .putExtra(GmailActivity.EXTRA_QUERY, query.trim().take(300)))
+        }
+    }
+
+    @JavascriptInterface fun openGmailWatch(mode: String, query: String, deadline: String) {
+        if (mode !in setOf("watch", "tasks", "answer") || query.length > 300 || deadline.length > 16) return
+        activity.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed || activity.isLocked() ||
+                !MainActivity.inForeground || !activity.hasWindowFocus()) return@runOnUiThread
+            if (mode == "tasks") {
+                activity.startActivity(android.content.Intent(activity, ActiveTasksActivity::class.java))
+                return@runOnUiThread
+            }
+            val request = android.content.Intent(activity, GmailActivity::class.java)
+                .putExtra(GmailActivity.EXTRA_MODE, mode)
+                .putExtra(GmailActivity.EXTRA_QUERY, query.trim())
+                .putExtra(GmailActivity.EXTRA_DEADLINE, deadline)
+            if (mode == "answer") activity.startActivityForResult(request, MainActivity.PICK_GMAIL_ANSWER)
+            else activity.startActivity(request)
+        }
+    }
+
+    @JavascriptInterface fun openCalendarAgenda(mode: String, day: Int) {
+        if (mode !in setOf("agenda", "free") || day !in 0..1) return
+        activity.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed || activity.isLocked() ||
+                !MainActivity.inForeground || !activity.hasWindowFocus()) return@runOnUiThread
+            activity.startActivityForResult(android.content.Intent(activity, CalendarAgendaActivity::class.java)
+                .putExtra(CalendarAgendaActivity.EXTRA_MODE, mode)
+                .putExtra(CalendarAgendaActivity.EXTRA_DAY, day), MainActivity.PICK_CALENDAR_ANSWER)
+        }
+    }
+
+    @JavascriptInterface fun openDriveLookup(query: String) {
+        if (query.length > 120) return
+        activity.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed || activity.isLocked() ||
+                !MainActivity.inForeground || !activity.hasWindowFocus()) return@runOnUiThread
+            activity.startActivity(android.content.Intent(activity, DriveLookupActivity::class.java)
+                .putExtra(DriveLookupActivity.EXTRA_QUERY, query.trim()))
+        }
+    }
+
+    @JavascriptInterface fun openOpenAiAsk(prompt: String) {
+        if (prompt.length > 4000) return
+        activity.runOnUiThread {
+            if (activity.isLocked() || activity.isFinishing || activity.isDestroyed ||
+                !MainActivity.inForeground || !activity.hasWindowFocus()) return@runOnUiThread
+            activity.startActivityForResult(Intent(activity, OpenAiAskActivity::class.java)
+                .putExtra(OpenAiAskActivity.EXTRA_PROMPT, prompt), MainActivity.PICK_OPENAI_ANSWER)
+        }
+    }
+
+    @JavascriptInterface fun openShiftBriefing(payload: String) {
+        if (payload.length > 2048) return
+        activity.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed || activity.isLocked() ||
+                !MainActivity.inForeground || !activity.hasWindowFocus()) return@runOnUiThread
+            activity.startActivity(android.content.Intent(activity, ShiftBriefingActivity::class.java)
+                .putExtra(ShiftBriefingActivity.EXTRA, payload))
+        }
+    }
+
     @JavascriptInterface fun isLocked(): String = if (activity.isLocked()) "true" else "false"
     /** Android 14+: is Zenix allowed to open herself over the lock screen ("full screen notifications")? */
     @JavascriptInterface fun canFullScreen(): String = try {
@@ -816,7 +909,23 @@ class ZenixBridge(private val activity: MainActivity) {
         return if (found == 0) ok(if (filter != null) "No texts from $contact." else "No text messages found.") else ok(out.toString().trim())
     }
 
-    // ---------- email ----------
+    // ---------- outbound draft approval ----------
+    private fun draftReview(kind: String, prefill: Intent.() -> Unit = {}): String {
+        if (activity.isFinishing || activity.isDestroyed || activity.isLocked() ||
+            !MainActivity.inForeground || !activity.hasWindowFocus()) return fail("Unlock and open ZENIX to review the draft.")
+        val review = Intent(activity, DraftApprovalActivity::class.java)
+            .putExtra(DraftApprovalActivity.EXTRA_KIND, kind).apply(prefill)
+        return if (launch(review)) ok("Draft review is open. Nothing was sent or saved.")
+            else fail("Could not open draft review.")
+    }
+
+    @JavascriptInterface
+    fun openDraftReview(kind: String): String {
+        if (kind !in setOf(DraftApprovalActivity.MAIL, DraftApprovalActivity.INVITE)) return fail("Unknown draft type.")
+        return draftReview(kind)
+    }
+
+    // voice / tool path: the contact's address is looked up and the email app opens filled in; he presses Send there (unchanged)
     @JavascriptInterface
     fun composeEmail(to: String, subject: String, body: String): String {
         var address = to.trim()
@@ -873,6 +982,7 @@ class ZenixBridge(private val activity: MainActivity) {
         return null
     }
 
+    // voice / tool path: saved straight to the calendar as before ("Prepare a calendar invite" uses the new review screen)
     @JavascriptInterface
     fun addCalendarEvent(title: String, startIso: String, durationMinutes: String, location: String): String {
         val startMs = parseWhen(startIso) ?: return fail("I didn't understand the date. Use a form like 2026-11-20T15:00.")

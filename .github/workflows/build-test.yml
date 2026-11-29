@@ -1,0 +1,46 @@
+name: Test build (private, never published)
+
+# Only for test branches. Builds a signed test APK and keeps it as a build artifact.
+# It never creates or changes a release, so the app's updater and the "latest" download are untouched.
+on:
+  push:
+    branches: [ 'test/**' ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Use preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify and build (scripts/verify-assistant.sh --build)
+        env:
+          ZENIX_TEST_CODE: '181'
+          ZENIX_TEST_RUN: ${{ github.run_number }}
+        run: bash scripts/verify-assistant.sh --build
+      - name: Keep the test APK (artifact only)
+        run: cp app/build/outputs/apk/debug/app-debug.apk ZeniX-test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZeniX-test-apk
+          path: ZeniX-test.apk
+          retention-days: 14
