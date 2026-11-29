@@ -299,7 +299,7 @@ class GmailReplyJob : JobService() {
             return if (found) "found" else "checked"
         } catch (e: GmailWatchApi.HttpFailure) {
             if (e.status == 401) {
-                auth.clearToken(ClearTokenRequest.Builder().setToken(token).build())
+                auth.clearToken(ClearTokenRequest.builder().setToken(token).build())
             }
             throw e
         }

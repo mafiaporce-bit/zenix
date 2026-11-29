@@ -247,7 +247,7 @@ class DriveLookupActivity : Activity() {
                     when ((failure as? HttpError)?.code) {
                         401 -> {
                             token=null; email=null; rows.removeAllViews()
-                            auth.clearToken(ClearTokenRequest.Builder().setToken(access).build())
+                            auth.clearToken(ClearTokenRequest.builder().setToken(access).build())
                             show("Drive access expired. Try connecting again.")
                         }
                         403 -> show("Google refused the request. Check Drive API or account administration settings.")

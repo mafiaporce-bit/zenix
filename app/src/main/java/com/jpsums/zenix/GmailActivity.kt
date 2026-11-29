@@ -593,7 +593,7 @@ class GmailActivity : Activity() {
                             accessToken = null
                             accountEmail = null
                             results.text = ""
-                            auth.clearToken(ClearTokenRequest.Builder().setToken(token).build())
+                            auth.clearToken(ClearTokenRequest.builder().setToken(token).build())
                                 .addOnCompleteListener {
                                     if (attempt == generation && usable()) showState("Gmail access expired. Tap Connect Gmail to try again.")
                                 }
