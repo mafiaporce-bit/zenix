@@ -161,7 +161,8 @@ input[type=text]{width:100%;height:46px;border-radius:12px;border:1px solid var(
 .settings{overflow-y:auto;padding:4px 0 16px}
 /* ---- map inside Zenix ---- */
 .map-panel{display:none;flex-direction:column;flex:0 0 52%;min-height:0;margin:2px 0 10px;border-radius:20px;overflow:hidden;border:1px solid var(--line);background:var(--surface);position:relative;box-shadow:var(--shadow)}
-body.map-open:not([data-view=settings]) .map-panel{display:flex}
+body.map-open:not([data-view=settings]):not([data-view=morning]) .map-panel{display:flex}
+.leaflet-container .osm-dark{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}
 .map-head{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 14px;border-bottom:1px solid var(--line)}
 .map-ttl{flex:1;min-width:0}
 .map-ttl b{display:block;font:600 15px 'Space Grotesk',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1723,7 +1724,18 @@ const MapView = (() => {
     await loadLeaflet();
     if(!map){
       map = L.map('mapBox', {zoomControl:true}).setView([24.45, 54.6], 8);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {maxZoom:19, subdomains:'abcd', attribution:'© OpenStreetMap © CARTO'}).addTo(map);
+      // Esri's free dark map (no key), with its labels on top; CARTO started asking for a key in 2026
+      const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+      const base = L.tileLayer(esri + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, maxNativeZoom:16, attribution:'Tiles © Esri, HERE, Garmin, © OpenStreetMap'}).addTo(map);
+      const labels = L.tileLayer(esri + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, maxNativeZoom:16}).addTo(map);
+      // if that service fails, standard OpenStreetMap (darkened to match Zenix) takes over, so the map is never blank
+      let bad = 0, swapped = false;
+      base.on('tileerror', () => {
+        if(swapped || ++bad < 4) return; swapped = true;
+        map.removeLayer(base); map.removeLayer(labels);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, className:'osm-dark', attribution:'© OpenStreetMap contributors'}).addTo(map);
+        logEv('map', 'Esri map tiles failed: using OpenStreetMap');
+      });
     }
     relayout(); return map;
   }

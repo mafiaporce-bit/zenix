@@ -94,3 +94,7 @@ Online/offline failover: ears, brain, voice and phone control each look after th
 - The signing key is no longer in the repo: builds restore it from the hidden ZENIX_KEYSTORE_B64 secret and fail if the APK isn't signed with the usual key.
 - Morning: new "Email" card shows only how many unread inbox emails came in the last 24 hours (no sender or subject reaches the page or the AI); if Gmail isn't connected it offers Connect Gmail. Chat names in the messages card are cleaned ("OFFICIAL MEMO (1)"), and all-day calendar items read "All day: …".
 - Black screen: if the screen engine crashes, Zenix rebuilds her screen instead of staying black; when you come back to her and the page is blank, it reloads. Live status has "Screens opened lately" (which screens opened and every "Hey Zenix" wake-up), to find the cause.
+
+## Maps work again
+- The map inside Zenix now uses Esri's free dark map with labels (CARTO started asking for an API key, so the map showed "API KEY REQUIRED"). If Esri ever fails, standard OpenStreetMap (darkened) takes over by itself.
+- The map no longer appears on the Morning screen; it shows in Talk and Chat.
