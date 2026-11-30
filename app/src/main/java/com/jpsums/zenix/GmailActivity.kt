@@ -60,7 +60,7 @@ class GmailActivity : Activity() {
     private var awaitingConsent = false
     // "stay connected": only a yes/no flag is kept (no token, no email). Google keeps the actual permission.
     private fun remembered() = GmailConnectFlag.get(this)
-    private fun remember(on: Boolean) = GmailConnectFlag.set(this, on)
+    private fun remember(on: Boolean, email: String = "") = GmailConnectFlag.set(this, on, email)
     @Volatile private var started = false
     private var busy = false
     private var tasksOnly = false
@@ -311,7 +311,7 @@ class GmailActivity : Activity() {
         }, { email ->
             accessToken = token
             accountEmail = email
-            remember(true)
+            remember(true, email)
             showState("Read only: ${email}")
             if (searchWhenConnected && !tasksOnly) {
                 searchWhenConnected = false

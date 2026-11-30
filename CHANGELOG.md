@@ -92,3 +92,5 @@ Online/offline failover: ears, brain, voice and phone control each look after th
 - Gmail panel stays connected: after the first Connect, it signs back in quietly each time you open it. Typing "search Gmail", "check my email" or "search Gmail for school" opens it too.
 - "Hey Zenix" on Normal needs about 68% (was 80%, which missed real calls at 72%), and the name is measured as a whole ("zen ix").
 - The signing key is no longer in the repo: builds restore it from the hidden ZENIX_KEYSTORE_B64 secret and fail if the APK isn't signed with the usual key.
+- Morning: new "Email" card shows only how many unread inbox emails came in the last 24 hours (no sender or subject reaches the page or the AI); if Gmail isn't connected it offers Connect Gmail. Chat names in the messages card are cleaned ("OFFICIAL MEMO (1)"), and all-day calendar items read "All day: …".
+- Black screen: if the screen engine crashes, Zenix rebuilds her screen instead of staying black; when you come back to her and the page is blank, it reloads. Live status has "Screens opened lately" (which screens opened and every "Hey Zenix" wake-up), to find the cause.

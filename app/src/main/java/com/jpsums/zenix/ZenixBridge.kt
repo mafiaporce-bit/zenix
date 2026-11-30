@@ -124,6 +124,13 @@ class ZenixBridge(private val activity: MainActivity) {
         if (launch(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) ok("ok") else fail("Couldn't open the setting.")
     @JavascriptInterface fun readNotifications(app: String, who: String, minutes: String, onlyNew: String): String =
         NotifService.recent(activity, app.trim(), who.trim(), minutes.toIntOrNull() ?: 0, onlyNew != "false")
+    @JavascriptInterface fun screenLog(): String = ScreenLog.json()
+    /** Morning screen: only the NUMBER of new unread inbox emails comes back to the page. */
+    @JavascriptInterface fun gmailUnread(): String {
+        if (activity.isLocked()) return fail("locked")
+        GmailInbox.unread(activity) { n, why -> activity.runJs("window.zenixInboxCount && window.zenixInboxCount($n, ${JSONObject.quote(why)})") }
+        return ok("checking")
+    }
     @JavascriptInterface fun notifSummary(): String = if (activity.isLocked()) "{}" else NotifService.summary(activity)
     /** Morning screen: only the watch's state and times (no account, thread, subject or mail). */
     @JavascriptInterface fun gmailWatchState(): String {

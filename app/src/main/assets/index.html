@@ -4582,13 +4582,20 @@ async function renderMorning(){
     const txt = {active:'Waiting for a reply in your watched conversation.' + t, found:'A reply arrived in your watched conversation. The watch has finished.', paused:'The watch is paused. Open it and reconnect Gmail to resume.', no_reply:'No reply came by the deadline.', check_failed:'The last check could not finish, so the reply status is unknown.'}[g.phase];
     if(txt) list.appendChild(moCard('📬', g.phase==='found' ? 'Gmail watch: reply arrived' : 'Gmail watch', txt, 'Open', () => openGmailSearch('')));
   }catch(e){}
+  // new emails: only the number comes from the phone (no sender or subject reaches this page)
+  if(IS_APP && Native.gmailUnread){
+    const mail = moCard('📧', 'Email', 'Checking Gmail…', 'Open Gmail', () => callNative('openApp', 'gmail')); mail.id = 'moMail'; list.appendChild(mail);
+    try{ Native.gmailUnread(); }catch(e){}
+  }
   // calendar today
   const cal = Native.checkCalendar ? callNative('checkCalendar', 0, 1) : null;
-  if(cal){ const lines = String(cal.message || '').split('\n').filter(Boolean).slice(0, 4).map(l => l.replace(/^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}, /, ''));
+  if(cal){ const lines = String(cal.message || '').split('\n').filter(Boolean).slice(0, 4).map(l => l.replace(/^all day [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}: /i, 'All day: ').replace(/^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}, /, ''));
     list.appendChild(moCard('📅', 'Today', cal.ok ? lines.join('\n') : 'Allow Calendar so I can show your day.', 'Show all', () => moGo("What's on my calendar today?"))); }
   // messages (counts only)
   try{ const n = JSON.parse(Native.notifSummary ? Native.notifSummary() : '{}');
-    if(n.on && n.total > 0) list.appendChild(moCard('💬', n.total + ' new message' + (n.total===1 ? '' : 's'), (n.top || []).map(x => x.who + ' (' + x.n + ')').join(', '), 'Who messaged me?', () => moGo('Who messaged me?')));
+    // chat names arrive like "OFFICIAL MEMO (2 messages)": drop that part and keep names short
+    const nm = w => { const t = String(w || '').replace(/\s*\(\d+\s+(?:new\s+)?messages?\)\s*$/i, '').replace(/\s+/g, ' ').trim(); return t.length > 26 ? t.slice(0, 25) + '…' : t; };
+    if(n.on && n.total > 0) list.appendChild(moCard('💬', n.total + ' new message' + (n.total===1 ? '' : 's'), (n.top || []).map(x => nm(x.who) + ' (' + x.n + ')').join(', '), 'Who messaged me?', () => moGo('Who messaged me?')));
   }catch(e){}
   // where you left off
   try{ const rows = readProjectCheckpoints(localStorage); const r = rows[rows.length - 1];
@@ -4599,6 +4606,14 @@ async function renderMorning(){
   $('moWx').querySelector('.mo-big').textContent = w ? w.t + '°' : '—';
   $('moWx').querySelector('.mo-mut').textContent = w ? (w.d ? w.d[0].toUpperCase() + w.d.slice(1) : '') + ' · ' + w.lo + '–' + w.hi + '° · ' + (w.rain >= 30 ? w.rain + '% rain' : 'no rain') : 'Weather unavailable';
 }
+window.zenixInboxCount = (n, why) => {
+  const c = $('moMail'); if(!c) return;
+  const [title, body, btn] = [c.querySelector('b'), c.querySelector('p'), c.querySelector('.mo-btn')];
+  if(n >= 0){ title.textContent = n===0 ? 'No new emails' : (n >= 100 ? '100+' : n) + ' new email' + (n===1 ? '' : 's');
+    body.textContent = n===0 ? 'Nothing new and unread in your inbox from the last 24 hours.' : 'Unread in your inbox from the last 24 hours.'; return; }
+  if(why==='connect'){ title.textContent = 'Email'; body.textContent = 'Connect Gmail once and your new emails show here.'; btn.textContent = 'Connect Gmail'; btn.onclick = () => openGmailSearch(''); return; }
+  body.textContent = "Couldn't check Gmail right now" + (why==='offline' ? ' (no internet).' : '.');
+};
 $('moAsk').onsubmit = e => { e.preventDefault(); const t = $('moAskIn').value.trim(); if(!t) return; $('moAskIn').value = ''; moGo(t); };
 $('moAuto').onclick = () => { settings.morningAuto = settings.morningAuto === false; store.set('settings', settings); $('moAuto').classList.toggle('on', settings.morningAuto !== false); };
 /* first open between 5 am and noon (Dubai): the morning screen, once a day; never during a voice chat or a "Hey Zenix" call */
@@ -4612,6 +4627,7 @@ function morningAutoOpen(){
   document.querySelector('nav button[data-view="morning"]').click();
 }
 setTimeout(morningAutoOpen, 1500);
+window.__zalive = 1;
 document.addEventListener('visibilitychange', () => { if(!document.hidden) setTimeout(morningAutoOpen, 600); });
 
 /* ---------- My voice: fingerprint so she knows it's him ---------- */
@@ -5625,6 +5641,7 @@ function diagRows(){
       return (v.onWake ? 'Wakes only for you' : 'Wakes for anyone') + ' · ' + (v.barge ? 'interrupt by talking on' : 'interrupt by talking off') + ' · ' + v.level + (v.lastScore >= 0 ? ' · last check ' + (v.lastAgo >= 0 ? agoS(v.lastAgo) : '') + ' (' + v.lastWhere + '): ' + v.lastScore + '% like you, needs ' + v.lastNeed + '%' + (v.lastOk ? ' ✓' : ' ✗') : ''); })(), true],
     ['How fast she hears you', (() => { const w = Z.waits || []; if(!w.length) return 'Not measured yet'; const last = w[w.length-1], avg = w.reduce((a, x) => a + x.ms, 0) / w.length;
       return 'Last ' + (last.ms/1000).toFixed(1) + ' s after your last word, average ' + (avg/1000).toFixed(1) + ' s (' + nice(last.ears).replace(/^The /, 'the ') + ')' + (Z.readyMs ? ' · listener started in ' + (Z.readyMs/1000).toFixed(1) + ' s' : ''); })(), !(Z.waits || []).length || (Z.waits || []).slice(-3).every(x => x.ms < 2500)],
+    ['Screens opened lately', (() => { try{ const r = JSON.parse(Native.screenLog ? Native.screenLog() : '[]'); return r.length ? r.slice(-6).join(' · ') : 'Nothing yet'; }catch(e){ return 'Not available'; } })(), true],
     ['Last time her voice was cut', Z.lastCut ? ago(Z.lastCut.at) + ': ' + Z.lastCut.why : 'Not this session', true]
   ];
 }

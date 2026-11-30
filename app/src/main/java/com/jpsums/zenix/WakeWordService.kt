@@ -279,6 +279,7 @@ class WakeWordService : Service() {
             return
         }
         lastWake = "\"$clean\"" + confNote(hyp) + voiceNote(); lastWakeAt = now
+        ScreenLog.add("Hey Zenix woke her: " + lastWake)
         lastTrigger = now
         triggered()
     }

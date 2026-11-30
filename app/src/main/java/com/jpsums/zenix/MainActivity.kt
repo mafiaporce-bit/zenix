@@ -76,6 +76,7 @@ class MainActivity : Activity() {
             .build()
 
         instance = java.lang.ref.WeakReference(this)
+        ScreenLog.install(application)
         webView = WebView(this)
         setContentView(webView)
         // Keep Zenix's page running at full speed while another app is open
@@ -108,8 +109,17 @@ class MainActivity : Activity() {
                 }
                 return true
             }
+            // the page's drawing engine died (memory etc.): without this the screen just stays black
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                ScreenLog.add("screen engine stopped (" + (if (detail.didCrash()) "crashed" else "closed by Android to free memory") + "): rebuilt")
+                pageReady = false
+                try { (view.parent as? android.view.ViewGroup)?.removeView(view); view.destroy() } catch (_: Exception) { }
+                recreate()
+                return true
+            }
             override fun onPageFinished(view: WebView, url: String) {
                 if (url != "https://appassets.androidplatform.net/assets/index.html") return
+                ScreenLog.add("page loaded")
                 pageReady = true
                 if (pendingWake) { pendingWake = false; view.postDelayed({ onWake() }, 900) }
                 if (pendingUpdate) { pendingUpdate = false; view.postDelayed({ runJs("window.zenixStartUpdate && window.zenixStartUpdate()") }, 1200) }
@@ -365,7 +375,19 @@ class MainActivity : Activity() {
         inForeground = true
         clearWakeAlert()
         VoiceService.current?.hideOrb()
+        // coming back: make sure the page is really alive; a dead (black) page is reloaded once a minute at most
+        if (::webView.isInitialized) webView.postDelayed({
+            if (!pageReady || isFinishing || !inForeground) return@postDelayed
+            webView.evaluateJavascript("(function(){return window.__zalive?1:0})()") { r ->
+                if (r != "1" && System.currentTimeMillis() - lastRevive > 60_000) {
+                    lastRevive = System.currentTimeMillis()
+                    ScreenLog.add("page was blank on return: reloaded")
+                    webView.reload()
+                }
+            }
+        }, 1500)
     }
+    private var lastRevive = 0L
 
     override fun onPause() {
         runJs("window.zenixClearGmailAnswer && window.zenixClearGmailAnswer()")
