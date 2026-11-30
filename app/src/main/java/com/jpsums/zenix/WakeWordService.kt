@@ -318,9 +318,9 @@ class WakeWordService : Service() {
         val unk = Regex("\\[unk\\]").findAll(text).count()
         val media = try { getSystemService(android.media.AudioManager::class.java).isMusicActive } catch (_: Exception) { false }
         val need = when (sens) {
-            "low" -> 0.9
-            "high" -> 0.65
-            else -> if (greeted) 0.8 else 0.9
+            "low" -> 0.85
+            "high" -> 0.6
+            else -> if (greeted) 0.68 else 0.85   // 0.8 was too strict: real "Hey Zenix" calls scored ~72%
         } + (if (media) 0.05 else 0.0)
         val maxUnk = when (sens) { "low" -> 0; "high" -> 2; else -> if (greeted) 1 else 0 }
         val quietNeed = when (sens) { "low" -> 1200L; "high" -> 0L; else -> 700L }
@@ -332,8 +332,9 @@ class WakeWordService : Service() {
         // a name squeezed out of a tiny blip of sound, or dragged out of a long one, is not someone calling her
         val words = try { JSONObject(hyp ?: "{}").optJSONArray("result") } catch (_: Exception) { null }
         if (words != null && words.length() > 0 && sens != "high") {
-            val last = words.optJSONObject(words.length() - 1)
-            val d = (last?.optDouble("end", 0.0) ?: 0.0) - (last?.optDouble("start", 0.0) ?: 0.0)
+            // the whole name, not just its last piece ("zen ix" is two short pieces)
+            val first = if (greeted && words.length() > 1) 1 else 0
+            val d = (words.optJSONObject(words.length() - 1)?.optDouble("end", 0.0) ?: 0.0) - (words.optJSONObject(first)?.optDouble("start", 0.0) ?: 0.0)
             if (d in 0.0001..0.22) return "too short to be her name"
             if (d > 1.4) return "too long to be her name"
         }

@@ -32,7 +32,10 @@ class SourceChecks(unittest.TestCase):
 
     def test_same_signing_key(self):
         # the fixed key is what lets every new build install over the old one without wiping his data
-        self.assertTrue((ROOT/'app/zenix-debug.keystore').exists())
+        # the key is either the file (old way) or restored from the hidden ZENIX_KEYSTORE_B64 secret before each build
+        wf = (ROOT/'.github/workflows/build-apk.yml').read_text()
+        self.assertTrue((ROOT/'app/zenix-debug.keystore').exists() or 'ZENIX_KEYSTORE_B64' in wf)
+        self.assertIn('991c747d04920cb1bdba6acc22c9d0e085ecd339c8ae3317fea27e4cfe995249', wf)   # builds with any other key fail
         self.assertIn('zenix-debug.keystore', (ROOT/'app/build.gradle.kts').read_text())
 
     def test_download_link_and_updates(self):

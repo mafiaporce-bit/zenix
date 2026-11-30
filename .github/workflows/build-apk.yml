@@ -33,6 +33,13 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Signing key from the hidden GitHub secret
+        env:
+          KEY_B64: ${{ secrets.ZENIX_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then echo "$KEY_B64" | base64 -d > app/zenix-debug.keystore; echo "Using the key from the secret."
+          elif [ -f app/zenix-debug.keystore ]; then echo "Secret not set yet: using the key file in the repo."
+          else echo "No signing key: add the ZENIX_KEYSTORE_B64 secret. Never make a new key (it would force an uninstall)." >&2; exit 1; fi
       - name: Checks before building
         run: |
           python3 tests/check-source.py
@@ -41,6 +48,11 @@ jobs:
       - name: Build APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
+      - name: Make sure it's signed with Jim's usual key
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -q "991c747d04920cb1bdba6acc22c9d0e085ecd339c8ae3317fea27e4cfe995249" \
+            || { echo "Wrong signing key: this APK would not install over the app." >&2; exit 1; }
       - name: Rename APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk ZeniX.apk
