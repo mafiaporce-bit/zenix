@@ -124,6 +124,13 @@ class ZenixBridge(private val activity: MainActivity) {
         if (launch(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) ok("ok") else fail("Couldn't open the setting.")
     @JavascriptInterface fun readNotifications(app: String, who: String, minutes: String, onlyNew: String): String =
         NotifService.recent(activity, app.trim(), who.trim(), minutes.toIntOrNull() ?: 0, onlyNew != "false")
+    @JavascriptInterface fun notifSummary(): String = if (activity.isLocked()) "{}" else NotifService.summary(activity)
+    /** Morning screen: only the watch's state and times (no account, thread, subject or mail). */
+    @JavascriptInterface fun gmailWatchState(): String {
+        if (activity.isLocked()) return "{}"
+        val w = ReplyWatchStore.current(activity) ?: return "{\"phase\":\"none\"}"
+        return JSONObject().put("phase", w.phase).put("checked", w.checked).put("until", w.until).toString()
+    }
     @JavascriptInterface fun replyNotification(who: String, app: String, text: String): String = NotifService.reply(activity, who.trim(), app.trim(), text.trim())
 
     // ---------- driving mode ----------

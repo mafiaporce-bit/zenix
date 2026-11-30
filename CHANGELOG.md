@@ -86,3 +86,9 @@ Online/offline failover: ears, brain, voice and phone control each look after th
 - Interrupt her by talking: when your voice is heard for about a second while she talks, she stops and listens. Her own voice and other people's don't count. Works even with "Stop her by voice" off.
 - How strict: Relaxed / Normal / Strict. The bar is learned from how alike your own three recordings are.
 - Test my voice, Record again, Delete. Live status shows the last voice check (how much like you, and what was needed).
+
+## Test branch: morning screen, Gmail stays connected, wake fix, signing key hidden
+- New Morning tab (and it opens by itself the first time you open Zenix between 5 am and noon, once a day; can be switched off): greeting, weather, next duty from your rota, Gmail watch status, today's calendar, new messages (counts only), where you left off, and an Ask Zenix box.
+- Gmail panel stays connected: after the first Connect, it signs back in quietly each time you open it. Typing "search Gmail", "check my email" or "search Gmail for school" opens it too.
+- "Hey Zenix" on Normal needs about 68% (was 80%, which missed real calls at 72%), and the name is measured as a whole ("zen ix").
+- The signing key is no longer in the repo: builds restore it from the hidden ZENIX_KEYSTORE_B64 secret and fail if the APK isn't signed with the usual key.

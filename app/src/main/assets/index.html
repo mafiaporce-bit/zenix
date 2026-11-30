@@ -17,6 +17,13 @@
   --shadow:0 8px 30px rgba(0,0,0,.45);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+.mo{padding:6px 2px 24px}.mo-hi{font:600 24px/1.2 'Space Grotesk',sans-serif;text-align:center;margin:6px 0 4px}.mo-sub{text-align:center;color:var(--muted);margin:0 0 18px;font-size:15px}
+.mo-mini{display:flex;gap:10px}.mo-mini .mo-card{flex:1}.mo-card{background:var(--surface2);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:12px}
+.mo-card b{font-size:15px}.mo-big{font:600 28px 'Space Grotesk',sans-serif;margin-top:6px}.mo-mut{color:var(--muted);font-size:13px;margin-top:2px}
+.mo-card .mo-row{display:flex;gap:10px;align-items:flex-start}.mo-card .mo-row b{flex:1;font-size:16px}.mo-card p{margin:8px 0 12px;color:#D6D6D6;font-size:15px;line-height:1.45;white-space:pre-line}
+.mo-btn{display:block;width:100%;background:none;color:var(--text);border:1px solid #444;border-radius:999px;padding:11px;font:600 15px Inter,sans-serif}
+.mo-ask{display:flex;gap:8px;align-items:center;background:#1d1d1d;border:1px solid var(--line);border-radius:999px;padding:6px 6px 6px 16px;margin-top:4px}
+.mo-ask input{flex:1;background:none;border:0;color:var(--text);font:16px Inter,sans-serif;outline:none}.mo-ask button{width:38px;height:38px;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent);font-size:18px}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}
 body{display:flex;flex-direction:column;min-height:100dvh;overflow-x:hidden}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
@@ -771,10 +778,24 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke
     <div style="height:12px"></div>
     </div>
   </section>
+  <section class="view" id="view-morning">
+    <div class="mo">
+      <h2 class="mo-hi" id="moHi">Good morning</h2>
+      <p class="mo-sub" id="moSub"></p>
+      <div class="mo-mini">
+        <div class="mo-card" id="moWx"><b>🌤️ Abu Dhabi</b><div class="mo-big">…</div><div class="mo-mut"></div></div>
+        <div class="mo-card" id="moDuty"><b>🚑 Duty</b><div class="mo-big">…</div><div class="mo-mut"></div></div>
+      </div>
+      <div id="moCards"></div>
+      <form class="mo-ask" id="moAsk"><input id="moAskIn" placeholder="Ask Zenix" autocomplete="off" maxlength="500"><button aria-label="Send">↑</button></form>
+      <div class="toggle-row" style="margin:14px 2px 0"><div><b>Open this screen each morning</b><small>The first time you open Zenix between 5 am and noon</small></div><button class="toggle" id="moAuto" aria-label="Open this screen each morning"></button></div>
+    </div>
+  </section>
 </main>
 
 <nav>
   <button class="active" data-view="talk" aria-label="Talk"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Talk</span></button>
+  <button data-view="morning" aria-label="Morning"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Morning</span></button>
   <button data-view="chat" aria-label="Chat"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Chat</span></button>
   <button data-view="settings" aria-label="Settings"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></button>
 </nav>
@@ -4088,9 +4109,9 @@ async function sendText(text){
     $('input').value=''; autoGrow(); updSend();
     return;
   }
-  const gmail = text.match(/^(?:search gmail\s*:\s*(.*)|check gmail for\s+(.+))$/i);
+  const gmail = text.match(/^(?:search gmail\s*:\s*(.*)|check gmail for\s+(.+)|(?:search|open|check)\s+(?:my\s+)?(?:gmail|email|emails|inbox)(?:\s+search)?[.!]?|search\s+gmail\s+(?:for\s+)?(.+))$/i);   // plain "search Gmail" opens the panel too
   if(gmail){
-    const query = (gmail[1] ?? gmail[2] ?? '').trim();
+    const query = (gmail[1] ?? gmail[2] ?? gmail[3] ?? '').trim();
     if(query.length > 300){ toast('Use a Gmail search under 300 characters.'); return; }
     openGmailSearch(query);
     $('input').value=''; autoGrow(); updSend();
@@ -4168,7 +4189,7 @@ document.addEventListener('visibilitychange',()=>{
 document.querySelectorAll('nav button').forEach(b => b.onclick = async () => {
   // on the lock screen only the Talk screen is open to everyone; chats and settings need Jim's unlock
   if(b.dataset.view!=='talk' && IS_APP && Native.isLocked && Native.isLocked()==='true'){
-    toast('Unlock the phone to open ' + (b.dataset.view==='chat' ? 'your chats' : 'Settings'));
+    toast('Unlock the phone to open ' + (b.dataset.view==='chat' ? 'your chats' : b.dataset.view==='morning' ? 'your morning' : 'Settings'));
     if(!(await unlockFirst())) return;
   }
   document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));
@@ -4177,8 +4198,9 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = async () => {
   setTitle(b.dataset.view);
   if(b.dataset.view==='chat') renderChat();
   if(b.dataset.view==='talk') backToTalk();
+  if(b.dataset.view==='morning') renderMorning();
 });
-function setTitle(v){ if(v!=='talk') window.zenixPrivateVoiceDeactivate?.(); document.body.dataset.view = v; $('pageTitle').textContent = {talk:'', chat:'Chat', settings:'Settings'}[v] || ''; $('newChatBtn').style.display = v==='chat' ? 'flex' : 'none'; }
+function setTitle(v){ if(v!=='talk') window.zenixPrivateVoiceDeactivate?.(); document.body.dataset.view = v; $('pageTitle').textContent = {talk:'', morning:'', chat:'Chat', settings:'Settings'}[v] || ''; $('newChatBtn').style.display = v==='chat' ? 'flex' : 'none'; }
 $('newChatBtn').onclick = () => {
   store.set('chatfrom', Date.now()); if(typeof ownMsgs!=='undefined') ownMsgs.length = 0;
   chatTyping = false; renderChat(); toast('New chat started. Your old chats are still saved.');
@@ -4507,6 +4529,91 @@ document.addEventListener('click', initVoiceViz, {once:true});
 
 /* ---------- "Hey Zenix" wake word ---------- */
 if(settings.wake===undefined) settings.wake=false;
+/* ---------- Morning screen: cards built from what is already on the phone ---------- */
+const MO_DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const dubai = (d, o) => new Intl.DateTimeFormat('en-GB', Object.assign({timeZone:'Asia/Dubai'}, o)).format(d);
+const moHour = (d = new Date()) => +new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Dubai', hour:'numeric', hourCycle:'h23'}).format(d);
+const moDayKey = (d = new Date()) => dubai(d, {year:'numeric', month:'2-digit', day:'2-digit'});
+let moWxCache = null;
+function moGo(text){ document.querySelector('nav button[data-view="chat"]').click(); if(text) setTimeout(() => sendText(text), 60); }
+function moCard(icon, title, body, btn, act){
+  const c = document.createElement('div'); c.className = 'mo-card';
+  const r = document.createElement('div'); r.className = 'mo-row'; const b = document.createElement('b'); b.textContent = title; const i = document.createElement('span'); i.textContent = icon; i.style.fontSize = '24px'; r.append(b, i); c.appendChild(r);
+  const p = document.createElement('p'); p.textContent = body; c.appendChild(p);
+  if(btn){ const k = document.createElement('button'); k.className = 'mo-btn'; k.textContent = btn; k.onclick = act; c.appendChild(k); }
+  return c;
+}
+function moWhen(ms){
+  const d = new Date(ms), today = moDayKey(), tmr = moDayKey(new Date(Date.now() + 86400000));
+  const t = dubai(d, {hour:'numeric', minute:'2-digit', hour12:true});
+  return (moDayKey(d)===today ? 'Today' : moDayKey(d)===tmr ? 'Tomorrow' : dubai(d, {weekday:'short', day:'numeric', month:'short'})) + ' ' + t;
+}
+function moDuty(){
+  let p; try{ p = shiftBriefPayload(new Date()); }catch(e){ p = {rota:'missing', shifts:[]}; }
+  if(p.rota!=='saved') return {big:'—', mut:'No rota saved yet', sub:'', none:true};
+  const now = Date.now(), on = p.shifts.find(s => s.start <= now && s.end > now), next = p.shifts.find(s => s.start > now);
+  if(on) return {big:'On duty', mut:'Until ' + moWhen(on.end), sub:'On duty now'};
+  if(!next) return {big:'—', mut:'No duty in the next 60 days', sub:'Off today'};
+  const hrs = Math.round((next.start - now) / 3600000), same = moDayKey(new Date(next.start))===moDayKey();
+  return {big: dubai(new Date(next.start), {weekday:'short'}), mut: moWhen(next.start) + ' · ' + Math.round((next.end - next.start)/3600000) + ' h',
+          sub: same ? 'Duty today at ' + dubai(new Date(next.start), {hour:'numeric', minute:'2-digit', hour12:true}) : hrs < 48 ? 'Off today · duty ' + moWhen(next.start).toLowerCase().replace(/^tomorrow/, 'tomorrow') : 'Off today'};
+}
+async function moWeather(){
+  if(moWxCache && Date.now() - moWxCache.at < 20*60000) return moWxCache;
+  try{
+    const w = await (await fetchT('https://api.open-meteo.com/v1/forecast?latitude=24.4539&longitude=54.3773&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FDubai&forecast_days=1', 8000)).json();
+    moWxCache = {at:Date.now(), t:Math.round(w.current.temperature_2m), d:WX[w.current.weather_code] || '', hi:Math.round(w.daily.temperature_2m_max[0]), lo:Math.round(w.daily.temperature_2m_min[0]), rain:w.daily.precipitation_probability_max[0] ?? 0};
+  }catch(e){ return null; }
+  return moWxCache;
+}
+async function renderMorning(){
+  const now = new Date(), name = (settings.callMe || 'master').trim();
+  const h = moHour(now), part = h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'night';
+  $('moHi').textContent = (part==='morning' ? 'Happy ' + dubai(now, {weekday:'long'}) : 'Good ' + part) + ', ' + name;
+  const duty = moDuty();
+  $('moSub').textContent = duty.sub || dubai(now, {weekday:'long', day:'numeric', month:'long'});
+  $('moDuty').querySelector('.mo-big').textContent = duty.big; $('moDuty').querySelector('.mo-mut').textContent = duty.mut;
+  $('moDuty').onclick = duty.none ? () => moGo('') : null;
+  $('moAuto').classList.toggle('on', settings.morningAuto !== false);
+  const list = $('moCards'); list.innerHTML = '';
+  // Gmail watch (state only)
+  try{ const g = JSON.parse(Native.gmailWatchState ? Native.gmailWatchState() : '{}');
+    const t = g.checked ? ' Last checked ' + moWhen(g.checked).toLowerCase() + '.' : '';
+    const txt = {active:'Waiting for a reply in your watched conversation.' + t, found:'A reply arrived in your watched conversation. The watch has finished.', paused:'The watch is paused. Open it and reconnect Gmail to resume.', no_reply:'No reply came by the deadline.', check_failed:'The last check could not finish, so the reply status is unknown.'}[g.phase];
+    if(txt) list.appendChild(moCard('📬', g.phase==='found' ? 'Gmail watch: reply arrived' : 'Gmail watch', txt, 'Open', () => openGmailSearch('')));
+  }catch(e){}
+  // calendar today
+  const cal = Native.checkCalendar ? callNative('checkCalendar', 0, 1) : null;
+  if(cal){ const lines = String(cal.message || '').split('\n').filter(Boolean).slice(0, 4).map(l => l.replace(/^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}, /, ''));
+    list.appendChild(moCard('📅', 'Today', cal.ok ? lines.join('\n') : 'Allow Calendar so I can show your day.', 'Show all', () => moGo("What's on my calendar today?"))); }
+  // messages (counts only)
+  try{ const n = JSON.parse(Native.notifSummary ? Native.notifSummary() : '{}');
+    if(n.on && n.total > 0) list.appendChild(moCard('💬', n.total + ' new message' + (n.total===1 ? '' : 's'), (n.top || []).map(x => x.who + ' (' + x.n + ')').join(', '), 'Who messaged me?', () => moGo('Who messaged me?')));
+  }catch(e){}
+  // where you left off
+  try{ const rows = readProjectCheckpoints(localStorage); const r = rows[rows.length - 1];
+    if(r) list.appendChild(moCard('🧩', 'Where you left off', r.project + ': ' + r.build + '. Next: ' + r.next + '.', 'Continue', () => moGo('Where did I leave off with ' + r.project + '?')));
+  }catch(e){}
+  // weather last (it needs the internet)
+  const w = await moWeather();
+  $('moWx').querySelector('.mo-big').textContent = w ? w.t + '°' : '—';
+  $('moWx').querySelector('.mo-mut').textContent = w ? (w.d ? w.d[0].toUpperCase() + w.d.slice(1) : '') + ' · ' + w.lo + '–' + w.hi + '° · ' + (w.rain >= 30 ? w.rain + '% rain' : 'no rain') : 'Weather unavailable';
+}
+$('moAsk').onsubmit = e => { e.preventDefault(); const t = $('moAskIn').value.trim(); if(!t) return; $('moAskIn').value = ''; moGo(t); };
+$('moAuto').onclick = () => { settings.morningAuto = settings.morningAuto === false; store.set('settings', settings); $('moAuto').classList.toggle('on', settings.morningAuto !== false); };
+/* first open between 5 am and noon (Dubai): the morning screen, once a day; never during a voice chat or a "Hey Zenix" call */
+function morningAutoOpen(){
+  if(settings.morningAuto === false || document.hidden || inVoiceChat() || wakeGreeting) return;
+  const h = moHour(); if(h < 5 || h >= 12) return;
+  if(store.get('morningShown', '') === moDayKey()) return;
+  if(IS_APP && Native.isLocked && Native.isLocked()==='true') return;
+  if(document.body.dataset.view && document.body.dataset.view !== 'talk') return;
+  store.set('morningShown', moDayKey());
+  document.querySelector('nav button[data-view="morning"]').click();
+}
+setTimeout(morningAutoOpen, 1500);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) setTimeout(morningAutoOpen, 600); });
+
 /* ---------- My voice: fingerprint so she knows it's him ---------- */
 const VID_LINES = ['Hey Zenix, what is the weather like in Abu Dhabi today?', 'Play some Bruno Mars on Spotify and turn the volume up a bit.', 'Remind me to call my wife when I finish my duty tonight.'];
 let vidStep = -1;

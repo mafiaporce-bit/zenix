@@ -58,6 +58,9 @@ class GmailActivity : Activity() {
     private var accountEmail: String? = null
     private var generation = 0
     private var awaitingConsent = false
+    // "stay connected": only a yes/no flag is kept (no token, no email). Google keeps the actual permission.
+    private fun remembered() = GmailConnectFlag.get(this)
+    private fun remember(on: Boolean) = GmailConnectFlag.set(this, on)
     @Volatile private var started = false
     private var busy = false
     private var tasksOnly = false
@@ -131,7 +134,7 @@ class GmailActivity : Activity() {
             showState(if (resumed) "Reply watch resumed." else "Could not resume. Check Gmail access and notifications.")
         }
         status = label("Not connected. Tap Connect Gmail first.", 15f)
-        connect = button("Connect Gmail", ::requestAccess)
+        connect = button("Connect Gmail") { requestAccess(quiet = false) }
         query = EditText(this).apply {
             hint = "Example: from:school@example.com newer_than:7d"
             isSingleLine = true
@@ -165,6 +168,9 @@ class GmailActivity : Activity() {
         super.onStart()
         started = true
         if (!unlocked()) finish() else if (::watchStatus.isInitialized) renderWatch()
+        // he connected before: sign back in quietly (no screen unless Google really needs him)
+        if (unlocked() && remembered() && accessToken == null && !busy && !awaitingConsent &&
+            (!tasksOnly || ReplyWatchStore.current(this)?.phase == "paused")) window.decorView.post { if (started && accessToken == null && !busy) requestAccess(quiet = true) }
     }
 
     override fun onStop() {
@@ -181,7 +187,7 @@ class GmailActivity : Activity() {
                 results.text = ""
                 matches.removeAllViews()
                 query.setText("")
-                status.text = "Session cleared. Connect Gmail again to search."
+                status.text = if (remembered()) "Reconnecting when you come back…" else "Session cleared. Connect Gmail again to search."
                 busy = false
                 updateButtons()
             }
@@ -243,10 +249,10 @@ class GmailActivity : Activity() {
         updateButtons()
     }
 
-    private fun requestAccess() {
+    private fun requestAccess(quiet: Boolean) {
         if (!usable() || busy) return
         val attempt = ++generation
-        showState("Opening Google authorization…", true)
+        showState(if (quiet) "Reconnecting to Gmail…" else "Opening Google authorization…", true)
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(scopes)
             .setOptOutIncludingGrantedScopes(true)
@@ -256,6 +262,7 @@ class GmailActivity : Activity() {
                 if (attempt != generation || !usable()) return@addOnSuccessListener
                 val resolution = result.pendingIntent
                 if (resolution == null) acceptGrant(result)
+                else if (quiet) showState("Tap Connect Gmail to continue.")   // never pop Google's screen by itself
                 else try {
                     awaitingConsent = true
                     startIntentSenderForResult(resolution.intentSender, CONSENT, null, 0, 0, 0)
@@ -304,6 +311,7 @@ class GmailActivity : Activity() {
         }, { email ->
             accessToken = token
             accountEmail = email
+            remember(true)
             showState("Read only: ${email}")
             if (searchWhenConnected && !tasksOnly) {
                 searchWhenConnected = false
@@ -613,6 +621,7 @@ class GmailActivity : Activity() {
         val attempt = ++generation
         accessToken = null
         accountEmail = null
+        remember(false)
         ReplyWatchStore.cancelFor(this, email)
         results.text = ""
         matches.removeAllViews()

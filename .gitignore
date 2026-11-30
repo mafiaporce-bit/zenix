@@ -7,3 +7,8 @@ local.properties
 
 .env
 node_modules/
+
+# signing key: kept in the hidden ZENIX_KEYSTORE_B64 GitHub secret, never in the repo
+app/zenix-debug.keystore
+*.keystore
+*.jks

@@ -57,6 +57,19 @@ class NotifService : NotificationListenerService() {
             return JSONObject().put("ok", true).put("message", sb.toString().trim()).toString()
         }
 
+        /** For the morning screen: who wrote since he last asked (counts only, no text). Does not mark anything as read. */
+        fun summary(c: Context): String {
+            if (!isOn(c)) return JSONObject().put("on", false).toString()
+            instance?.seed()
+            val since = maxOf(prefs(c).getLong("notif_read_at", 0L), System.currentTimeMillis() - 24 * 3600_000L)
+            val list = synchronized(store) { store.filter { it.time > since } }
+            val by = linkedMapOf<String, Int>()
+            for (m in list.sortedByDescending { it.time }) { val k = (if (m.group.isNotBlank()) m.group else m.who).take(40); by[k] = (by[k] ?: 0) + 1 }
+            val arr = org.json.JSONArray()
+            for ((k, n) in by.entries.take(4)) arr.put(JSONObject().put("who", k).put("n", n))
+            return JSONObject().put("on", true).put("total", list.size).put("people", by.size).put("top", arr).toString()
+        }
+
         /** Answers through the notification's Reply button (no need to open the app). */
         fun reply(c: Context, who: String, app: String, text: String): String {
             val fail = { m: String -> JSONObject().put("ok", false).put("message", m).toString() }
