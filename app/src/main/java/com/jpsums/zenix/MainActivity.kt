@@ -26,6 +26,7 @@ class MainActivity : Activity() {
     lateinit var brain: OfflineBrain
     lateinit var updater: Updater
     lateinit var ears: DeepgramEars
+    lateinit var live: GeminiLive
     private var imagePicker: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
     private var pendingWebPermission: PermissionRequest? = null
     private var pendingGeo: Pair<String, android.webkit.GeolocationPermissions.Callback>? = null
@@ -94,6 +95,7 @@ class MainActivity : Activity() {
         brain = OfflineBrain(this)
         updater = Updater(this)
         ears = DeepgramEars(this)
+        live = GeminiLive(this)
         zenixBridge = ZenixBridge(this)
         webView.addJavascriptInterface(zenixBridge, "ZenixNative")
 
@@ -406,6 +408,7 @@ class MainActivity : Activity() {
         imagePicker?.onReceiveValue(null); imagePicker = null
         if (::brain.isInitialized) brain.shutdown()
         if (::ears.isInitialized) ears.close()
+        if (::live.isInitialized) live.stop()
         stopService(android.content.Intent(this, VoiceService::class.java))
         if (instance?.get() === this) { instance = null; inForeground = false }
         super.onDestroy()

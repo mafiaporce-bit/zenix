@@ -348,6 +348,7 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke
       <div class="action" id="actionLine"></div>
     </div>
     <div class="private-voice-controls" style="text-align:center;padding:0 8px 8px">
+      <button type="button" class="btn-line" id="liveModeBtn" hidden>Live mode: off</button>
       <button type="button" class="btn-line" id="privateVoiceBtn" hidden>Private voice</button>
       <button type="button" class="btn-line" id="privateVoiceReview" hidden>Open for review</button>
       <div class="small" id="privateVoiceNote" role="status" hidden></div>
@@ -730,6 +731,16 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke
           <p class="hint" style="margin-top:0">Zenix keeps a short diary on this phone of what she heard and what she did (the last 400 steps). When she gets something wrong, send it to whoever looks after the app. It never includes your keys, but it does include what you said and the names involved.</p>
           <div class="inline"><button class="btn-line" id="repShare" style="flex:1">Send report</button><button class="btn-line" id="repCopy" style="flex:1">Copy</button><button class="btn-line" id="repClear">Clear</button></div>
           <pre id="repPreview" style="margin:10px 0 0;font:11px/1.45 ui-monospace,monospace;color:var(--muted);white-space:pre-wrap;word-break:break-word;max-height:190px;overflow:auto"></pre>
+        </div>
+      </details>
+      <details class="set-item" data-sec="live">
+        <summary><span class="ico"><svg viewBox="0 0 24 24"><path d="M4 12h2M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></span><span class="set-t"><b>Live mode</b><span id="sumLive"></span></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="set-body">
+          <p class="hint">A live voice call with Google's Gemini: she hears you and answers in one stream, so replies are fast and you can talk over her. While Live mode is on, <b>Gemini is the brain</b> for voice chats (your Claude brain stays for typed chat and when Live mode is off). What you say, and what she knows about you, goes to Google during a Live chat.</p>
+          <div class="toggle-row" style="margin-top:0"><div><b>Use Live mode when I tap Talk</b><small>Also when you say "Hey Zenix"</small></div><button class="toggle" id="liveToggle" aria-label="Use Live mode"></button></div>
+          <p class="status-line" id="gmState"></p>
+          <div class="inline"><input type="password" class="field" id="gmInput" placeholder="Paste Gemini API key" autocomplete="off"><button class="btn-line" id="gmSave">Save</button></div>
+          <p class="hint" style="margin-top:8px">Get a key at aistudio.google.com → Get API key. It is kept in this phone's key store. On Google's free tier your chats may be used to improve their products; with billing on, they are not.</p>
         </div>
       </details>
       <details class="set-item" data-sec="intel">
@@ -1122,7 +1133,9 @@ function makeWebNative(){
    A key from an older version is moved there once, and the plain copy is removed only after the new one reads back right.
    In a browser (the web version) they stay in the browser's storage as before. A key is never dropped: if the key store
    can't be used, it stays where it was. */
-const SECRET_KEYS = new Set(['apikey','orkey','dgkey','elkey']);
+const SECRET_KEYS = new Set(['apikey','orkey','dgkey','elkey','gmkey']);
+/* Live mode (Gemini Live) state; the logic is further down */
+let GL = {active:false};
 const secretCache = new Map();
 const secureStore = () => IS_APP && !!(Native.secretGet && Native.secretSet);
 const store = {
@@ -1683,11 +1696,13 @@ function resetTalkUI(){
   setOrb('idle'); $('modeLabel').textContent=''; $('liveLine').textContent=''; $('actionLine').textContent='';
 }
 
-window.zenixEnd = () => { if(off.active) endOffline(); else endSession(); }; // called from the phone notification
+window.zenixEnd = () => { if(GL.active) endLive(); else if(off.active) endOffline(); else endSession(); }; // called from the phone notification
 $('talkBtn').onclick = async () => {
   window.zenixPrivateVoiceDeactivate?.();
+  if(GL.active){ endLive(); return; }
   if(off.active){ const wasChat = off.kind==='chat'; endOffline(wasChat); if(!wasChat) return; }
   if(convo && session==='talk') return endSession();
+  if(liveWanted()){ if(convo) await endSession(); const w = wakeGreeting; wakeGreeting = false; startLive(w); return; }
   if(wantOffline()){ if(convo) await endSession(); startOffline('talk'); return; }
   if(settings.engine==='own'){ if(convo) await endSession(); startOffline('talk','own'); return; }
   if(convo && session==='chat') await endSession();
@@ -2566,7 +2581,7 @@ if(!settings.offlineLang || (settings.offlineLang==='en-US' && !settings.langMig
 const off = { active:false, kind:null, waiting:{}, seq:0, thinking:false, quietSince:0, langFallback:'', fromWake:false };
 const listenLang = () => off.langFallback || settings.offlineLang;
 /* when no voice chat is running, the Talk screen goes back to its resting look */
-function idleLook(){ if((off.active && off.kind==='talk') || convo || connecting) return; setOrb('idle'); $('modeLabel').textContent=''; }
+function idleLook(){ if((off.active && off.kind==='talk') || convo || connecting || GL.active) return; setOrb('idle'); $('modeLabel').textContent=''; }
 function offlineReady(){ if(!Native || !Native.offlineStatus) return false; try{ return JSON.parse(Native.offlineStatus()).state==='ready'; }catch(e){ return false; } }
 /* ====================== ZENIX's nervous system: every part has its own health ======================
    Ears, brain, voice and phone control are separate parts. One failing never switches another off, and
@@ -2941,6 +2956,7 @@ window.zenixOnSpeakDone = (id, err) => {
   if(off.kind==='talk') offListen(); else idleLook();
 };
 function startOffline(kind, brain='offline'){
+  if(GL.active) endLive('');   // an alarm, a routine or the offline brain takes over the microphone
   window.zenixPrivateVoiceDeactivate?.();
   if(brain!=='own' && !Native.offlineAsk){ toast('The offline brain needs the Android app'); return false; }
   const goMe = () => document.querySelector('nav button[data-view="settings"]').click();
@@ -3630,6 +3646,7 @@ async function ownRespond(text, speakIt, after, opts={}){
 }
 
 $('orbWrap').addEventListener('click', () => {
+  if(GL.active){ if(GL.speaking){ try{ Native.glHush(); }catch(e){} GL.speaking = false; setOrb('listening'); $('modeLabel').textContent = 'Live · listening'; toast('Okay, I\'m listening'); } return; }
   if(off.active && (speech.playing || speech.q.length)){
     const after = speech.onIdle; speech.muted = true; off.pausedText = ''; stopSpeech(); voiceCut('you tapped the circle'); toast('Okay, I\'m listening');
     if(off.kind==='talk') offListen(); else if(after) after();
@@ -4541,6 +4558,173 @@ document.addEventListener('click', initVoiceViz, {once:true});
 
 /* ---------- "Hey Zenix" wake word ---------- */
 if(settings.wake===undefined) settings.wake=false;
+/* ---------- Live mode: Gemini Live (one live line that hears and speaks) ----------
+   The phone side (GeminiLive.kt) moves the sound; this decides everything else: setup, what was said, tools, reconnects, the end. */
+const gmKey = () => (store.get('gmkey', '') || '').trim();
+const liveWanted = () => IS_APP && !!Native.glStart && !!settings.liveMode && !!gmKey();
+const LIVE_MODEL = 'gemini-3.8-live';
+const LIVE_VOICES = [['Kore','Kore'], ['Aoede','Aoede'], ['Leda','Leda'], ['Zephyr','Zephyr'], ['Puck','Puck (male)'], ['Charon','Charon (male)']];
+const LIVE_NOTE = `\n\nYou are on a LIVE voice call with him right now (Live mode). Speak naturally and keep answers short: one to three sentences unless he asks for more. Never read out links, lists of sources, or symbols. To look something up, use Google Search yourself and just tell him the answer. Use your phone tools for phone actions and say only what their result says. If he says stop, bye or end chat, say a two-word goodbye and nothing else.`;
+/* Zenix's tool list in the shape Gemini wants (types in capitals, only the fields it knows) */
+function glSchema(x){
+  if(!x || typeof x !== 'object') return undefined;
+  const t = String(Array.isArray(x.type) ? x.type[0] : (x.type || 'string')).toUpperCase();
+  const o = {type: ['STRING','NUMBER','INTEGER','BOOLEAN','ARRAY','OBJECT'].includes(t) ? t : 'STRING'};
+  if(x.description) o.description = String(x.description).slice(0, 600);
+  if(Array.isArray(x.enum) && o.type==='STRING') o.enum = x.enum.map(String);
+  if(o.type==='ARRAY') o.items = glSchema(x.items) || {type:'STRING'};
+  if(o.type==='OBJECT'){
+    const props = {}; for(const [k, v] of Object.entries(x.properties || {})){ const c = glSchema(v); if(c) props[k] = c; }
+    if(!Object.keys(props).length) return undefined;   // an object with no fields is left out: Gemini rejects it
+    o.properties = props;
+    const req = (x.required || []).filter(k => props[k]); if(req.length) o.required = req;
+  }
+  return o;
+}
+function glTools(opts = {}){
+  const fns = TOOL_DEFS.filter(d => clientTools[d.name]).map(d => { const f = {name:d.name, description:String(d.description || d.name).slice(0, 1000)};
+    const p = glSchema(d.input_schema); if(p) f.parameters = p;
+    if(!opts.noBehavior) f.behavior = 'BLOCKING';   // she waits for the phone's answer before speaking about it
+    return f; });
+  return [{functionDeclarations: fns}, {googleSearch:{}}];
+}
+function glSetup(opts = {}){
+  const sys = ownSystem(); const text = (Array.isArray(sys) ? sys.join('\n\n') : String(sys)) + LIVE_NOTE;
+  const gen = {responseModalities:['AUDIO']};
+  if(!opts.noVoice) gen.speechConfig = {voiceConfig:{prebuiltVoiceConfig:{voiceName: settings.liveVoice || 'Kore'}}};
+  return JSON.stringify({setup:{
+    model:'models/' + LIVE_MODEL, generationConfig:gen, systemInstruction:{parts:[{text}]}, tools:glTools(opts),
+    inputAudioTranscription:{}, outputAudioTranscription:{},
+    realtimeInputConfig:{automaticActivityDetection:{prefixPaddingMs:120, silenceDurationMs:600}},
+    sessionResumption: GL.handle ? {handle:GL.handle} : {}, contextWindowCompression:{slidingWindow:{}} }});
+}
+const glSend = obj => { try{ const r = JSON.parse(Native.glSend(JSON.stringify(obj)) || '{}'); return !!r.ok; }catch(e){ return false; } };
+const glText = t => glSend({realtimeInput:{text:String(t)}});
+function glLabel(t){ $('modeLabel').textContent = t; }
+function startLive(fromWake){
+  if(!gmKey()){ toast('Add your Gemini key in Settings → Live mode'); return false; }
+  if(IS_APP && Native.isLocked && Native.isLocked()==='true' && settings.lockPrivate){ /* allowed: her tools stay locked by the usual rules */ }
+  GL = {active:true, ready:false, everReady:false, speaking:false, handle:'', userBuf:'', aiBuf:'', lastAt:Date.now(), startedAt:Date.now(), reconnects:0, tries:{}, fromWake:!!fromWake, calls:0, err:''};
+  if(settings.wake && Native.wakePause) Native.wakePause();
+  try{ bargeOff(); }catch(e){}
+  if(Native.keepAwake) Native.keepAwake('true');
+  document.querySelector('nav button[data-view="talk"]').classList.contains('active') || document.querySelector('nav button[data-view="talk"]').click();
+  addMsg('sys', 'Live chat started');
+  $('talkBtn').classList.add('end'); $('talkLabel').textContent = 'End chat';
+  setOrb('thinking'); glLabel('Connecting to Live…'); if(Native.setOrbMode) Native.setOrbMode('listening');
+  logEv('live', 'starting (' + LIVE_MODEL + ', voice ' + (settings.liveVoice || 'Kore') + ')');
+  const r = callNative('glStart', glSetup(), settings.liveHalf ? 'true' : 'false');
+  if(!r || !r.ok){ endLive((r && r.message) || 'Live mode needs the Android app.'); return false; }
+  GL.timer = setTimeout(() => { if(GL.active && !GL.everReady) endLive('Live mode did not connect. Check the internet and your Gemini key.'); }, 15000);
+  return true;
+}
+function glFlushUser(){ const t = GL.userBuf.replace(/\s+/g, ' ').trim(); GL.userBuf = ''; if(!t) return;
+  addMsg('user', t); Z.lastHeard = {at:Date.now(), ears:'gemini live'};
+  if(isStopWord(t)) setTimeout(() => { if(GL.active) endLive(); }, 1600);   // he said stop / bye: she gets a moment for her goodbye
+}
+function glFlushAi(cut){ const t = GL.aiBuf.replace(/\s+/g, ' ').trim(); GL.aiBuf = ''; if(t) addMsg('ai', t + (cut ? ' …' : '')); $('liveLine').textContent = ''; }
+function endLive(msg){
+  if(!GL.active) return;
+  const g = GL; g.ending = true; clearTimeout(g.timer);
+  let st = {}; try{ st = JSON.parse(Native.glStats ? Native.glStats() : '{}'); }catch(e){}
+  try{ Native.glStop(); }catch(e){}
+  glFlushUser(); glFlushAi();
+  GL = {active:false, last:{at:Date.now(), secs:Math.round((Date.now() - g.startedAt)/1000), inSec:st.inSec || 0, outSec:st.outSec || 0, why:msg || '', calls:g.calls}};
+  // Google's published Live prices: about $0.005 a minute heard and $0.018 a minute spoken
+  const cost = (GL.last.inSec/60)*0.005 + (GL.last.outSec/60)*0.018; GL.last.cost = cost;
+  if(cost > 0){ usage.cost += cost; usage.liveCost = (usage.liveCost || 0) + cost; usage.liveMin = (usage.liveMin || 0) + GL.last.secs/60; store.set('usage', usage); }
+  if(Native.keepAwake) Native.keepAwake('false');
+  $('talkBtn').classList.remove('end'); $('talkLabel').textContent = 'Talk to Zenix';
+  $('liveLine').textContent = ''; $('actionLine').textContent = '';
+  setOrb('idle'); glLabel(''); if(Native.setOrbMode) Native.setOrbMode('listening');
+  if(msg !== '') addMsg('sys', msg ? 'Live chat ended: ' + msg : 'Live chat ended');
+  if(msg) toast(msg);
+  logEv('live', 'ended' + (msg ? ': ' + msg : '') + ' · ' + GL.last.secs + ' s · about $' + cost.toFixed(3));
+  wakeResumeLater(); if(typeof renderLive==='function') renderLive();
+}
+/* what Google's "no" means, in plain words */
+function glWhy(d){
+  d = String(d || '');
+  if(/API key not valid|API_KEY_INVALID|401|403|PERMISSION_DENIED|unauthenticated/i.test(d)) return 'Google did not accept the Gemini key. Check it in Settings → Live mode.';
+  if(/429|RESOURCE_EXHAUSTED|quota/i.test(d)) return 'The Gemini key has reached its limit for now. Try later or turn on billing in AI Studio.';
+  if(/not found|404|is not supported|unsupported/i.test(d)) return 'This Gemini key cannot use the Live model (' + LIVE_MODEL + ').';
+  if(/Unable to resolve host|timeout|failed to connect|network|EOF|reset/i.test(d)) return 'No internet for the Live line.';
+  return 'The Live line closed' + (d ? ' (' + d.slice(0, 120) + ')' : '') + '.';
+}
+window.zenixGL = (ev, detail) => {
+  if(!GL.active) return;
+  if(ev==='ready'){ GL.ready = true; clearTimeout(GL.timer); GL.lastAt = Date.now(); setOrb('listening'); glLabel('Live · listening'); logEv('live', 'connected (' + detail + ')');
+    if(Native.buzz && !GL.fromWake) Native.buzz('35');
+    if(GL.fromWake && !GL.greeted){ GL.greeted = true; glText('(He just called your name. Greet him in one short sentence, like "' + wakeHello() + '", then listen.)'); } }
+  else if(ev==='speaking'){ GL.speaking = true; GL.lastAt = Date.now(); setOrb('speaking'); glLabel('Zenix is speaking'); if(Native.setOrbMode) Native.setOrbMode('speaking'); }
+  else if(ev==='listening'){ GL.speaking = false; GL.lastAt = Date.now(); setOrb('listening'); glLabel('Live · listening'); if(Native.setOrbMode) Native.setOrbMode('listening'); }
+  else if(ev==='error'){ endLive(detail || 'Live mode had a problem.'); }
+  else if(ev==='closed'){
+    if(GL.ending) return;
+    logEv('live', 'line closed: ' + detail);
+    if(!GL.everReady){
+      // the setup itself was refused: try once without the part Google complained about, otherwise say why
+      if(/voice|speech/i.test(detail) && !GL.tries.noVoice){ GL.tries.noVoice = true; Native.glReconnect(glSetup(GL.tries)); return; }
+      if(/behavior/i.test(detail) && !GL.tries.noBehavior){ GL.tries.noBehavior = true; Native.glReconnect(glSetup(GL.tries)); return; }
+      endLive(glWhy(detail)); return;
+    }
+    // the line dropped mid-chat (Google closes each line after about ten minutes): carry on with the same conversation
+    if(GL.reconnects < 6){ GL.reconnects++; GL.ready = false; glLabel('Reconnecting…'); setTimeout(() => { if(GL.active && !GL.ending){ const r = callNative('glReconnect', glSetup(GL.tries)); if(!r || !r.ok) endLive(glWhy(detail)); } }, GL.reconnects > 1 ? 1500 : 200); }
+    else endLive(glWhy(detail));
+  }
+};
+window.zenixGLMsg = async raw => {
+  if(!GL.active) return;
+  let m; try{ m = JSON.parse(raw); }catch(e){ return; }
+  if(m.setupComplete){ if(GL.everReady){ GL.ready = true; glLabel(GL.speaking ? 'Zenix is speaking' : 'Live · listening'); logEv('live', 'line is back'); } GL.everReady = true; }
+  if(m.sessionResumptionUpdate && m.sessionResumptionUpdate.resumable && m.sessionResumptionUpdate.newHandle) GL.handle = m.sessionResumptionUpdate.newHandle;
+  if(m.goAway && GL.handle && !GL.moving){ GL.moving = true; logEv('live', 'Google is closing this line soon: moving to a new one'); const r = callNative('glReconnect', glSetup(GL.tries)); setTimeout(() => { GL.moving = false; }, 5000); if(!r || !r.ok) GL.moving = false; }
+  if(m.usageMetadata && m.usageMetadata.totalTokenCount) GL.tokens = m.usageMetadata.totalTokenCount;
+  const sc = m.serverContent;
+  if(sc){
+    if(sc.inputTranscription && sc.inputTranscription.text){ GL.userBuf += sc.inputTranscription.text; GL.lastAt = Date.now(); $('liveLine').textContent = 'You: ' + GL.userBuf.trim().slice(-160); }
+    if(sc.outputTranscription && sc.outputTranscription.text){ if(GL.userBuf) glFlushUser(); GL.aiBuf += sc.outputTranscription.text; GL.lastAt = Date.now(); $('liveLine').textContent = 'Zenix: ' + GL.aiBuf.trim().slice(-160); }
+    if(sc.interrupted){ glFlushAi(true); GL.speaking = false; }
+    if(sc.turnComplete){ glFlushUser(); glFlushAi(); }
+  }
+  const calls = m.toolCall && m.toolCall.functionCalls;
+  if(calls && calls.length){
+    glFlushUser(); GL.cancelled = GL.cancelled || new Set();
+    for(const c of calls){
+      GL.calls++; GL.busy = (GL.busy || 0) + 1; GL.lastAt = Date.now();
+      let out; try{ out = clientTools[c.name] ? await clientTools[c.name](c.args || {}) : 'Unknown tool'; }catch(e){ out = 'Error: ' + e.message; }
+      GL.busy--; if(!GL.active) return;
+      GL.lastAt = Date.now();
+      if(GL.cancelled.has(c.id)) continue;   // he talked over it: Google no longer wants this answer
+      glSend({toolResponse:{functionResponses:[{id:c.id, name:c.name, response:{result:String(typeof out === 'string' ? out : JSON.stringify(out)).slice(0, 6000)}}]}});
+    }
+  }
+  if(m.toolCallCancellation && m.toolCallCancellation.ids){ GL.cancelled = GL.cancelled || new Set(); m.toolCallCancellation.ids.forEach(i => GL.cancelled.add(i)); }
+};
+/* quiet for a while: the call ends by itself (a live line costs money while it is open) */
+setInterval(() => {
+  if(!GL.active || !GL.ready || GL.speaking || GL.busy) return;
+  if(Date.now() - GL.lastAt > (settings.liveQuiet || 40) * 1000) endLive(GL.fromWake && !GL.userBuf && GL.calls===0 ? 'nobody spoke' : 'it went quiet');
+}, 1000);
+/* settings + the Talk-screen switch */
+function renderLive(){
+  const has = !!gmKey(), on = !!settings.liveMode;
+  if($('gmState')) $('gmState').textContent = !IS_APP || !Native.glStart ? 'Live mode needs the Android app.' : has ? 'Gemini key saved on this phone ✓' : 'No Gemini key yet';
+  if($('liveToggle')) $('liveToggle').classList.toggle('on', on && has);
+  if($('sumLive')) $('sumLive').textContent = on && has ? 'On · Gemini Live' : has ? 'Off' : '';
+  const b = $('liveModeBtn'); if(b){ b.hidden = !(IS_APP && Native.glStart && has); b.textContent = 'Live mode: ' + (on ? 'on' : 'off'); b.classList.toggle('on', on); }
+}
+function setLiveMode(on){
+  if(on && !gmKey()){ toast('Add your Gemini key first (Settings → Live mode)'); on = false; }
+  if(GL.active && !on) endLive();
+  settings.liveMode = !!on; store.set('settings', settings); renderLive();
+  if(on) toast('Live mode on: Talk now starts a Gemini Live call'); else toast('Live mode off: Talk uses your usual brain');
+}
+$('liveToggle').onclick = () => setLiveMode(!settings.liveMode);
+$('liveModeBtn').onclick = () => setLiveMode(!settings.liveMode);
+$('gmSave').onclick = () => { const v = $('gmInput').value.trim(); if(v.length < 20){ toast('That does not look like a Gemini key'); return; } store.set('gmkey', v); $('gmInput').value = ''; renderLive(); toast('Gemini key saved on this phone'); };
+renderLive();
+
 /* ---------- Morning screen: cards built from what is already on the phone ---------- */
 const MO_DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const dubai = (d, o) => new Intl.DateTimeFormat('en-GB', Object.assign({timeZone:'Asia/Dubai'}, o)).format(d);
@@ -4730,7 +4914,7 @@ $('wakeGreetToggle').onclick = () => { settings.wakeGreet = settings.wakeGreet =
 renderWakeGreet();
 document.querySelector('[data-sec="wake"]') && document.querySelector('[data-sec="wake"]').addEventListener('toggle', renderWakeSens);
 function wakePauseNow(){ if(settings.wake && Native && Native.wakePause){ Native.wakePause(); return new Promise(r=>setTimeout(r,350)); } return Promise.resolve(); }
-const inVoiceChat = () => (off.active && off.kind==='talk') || !!convo || connecting || privateVoice.phase!=='idle';
+const inVoiceChat = () => (off.active && off.kind==='talk') || !!convo || connecting || privateVoice.phase!=='idle' || GL.active;
 function wakeResumeLater(){
   if(Native.wakeChatEnded) setTimeout(()=>{ if(!inVoiceChat()) Native.wakeChatEnded(); }, 1200);
   if(settings.wake && Native && Native.wakeResume) setTimeout(()=>{ if(!inVoiceChat()){ Native.wakeResume(); waitWakeReady(); } renderWake(); }, 900);
@@ -4832,7 +5016,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden) window.ze
 let wakeMedia = false;
 window.zenixWake = () => { logEv('wake', 'heard her name');
   if(privateVoice.phase!=='idle') return;
-  if(connecting || (convo && session==='talk') || (off.active && off.kind==='talk')) return;   // already talking; the listener comes back when that chat ends
+  if(connecting || (convo && session==='talk') || (off.active && off.kind==='talk') || GL.active) return;   // already talking; the listener comes back when that chat ends
   try{ wakeMedia = !!(Native.musicActive && Native.musicActive()==='true'); }catch(e){ wakeMedia = false; }
   document.querySelector('nav button[data-view="talk"]').click();
   wakeGreeting = true;

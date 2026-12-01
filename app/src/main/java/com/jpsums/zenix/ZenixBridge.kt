@@ -373,6 +373,22 @@ class ZenixBridge(private val activity: MainActivity) {
     @JavascriptInterface fun stopSpeaking(): String { activity.brain.stopSpeaking(); return ok("stopped") }
     // ---------- "Hey Zenix" wake word ----------
     @JavascriptInterface fun wakeStatus(): String = WakeWordService.status(activity)
+    // ---------- Live mode (Gemini Live): the key is read from the phone's key store here, the page never passes it ----------
+    @JavascriptInterface fun glStart(setupJson: String, halfDuplex: String): String {
+        if (setupJson.length > 200_000) return fail("Setup too large.")
+        val why = activity.live.start(SecretStore.get(activity, "gmkey"), setupJson, halfDuplex == "true")
+        return if (why.isEmpty()) ok("connecting") else fail(why)
+    }
+    @JavascriptInterface fun glReconnect(setupJson: String): String {
+        val why = activity.live.reconnect(SecretStore.get(activity, "gmkey"), setupJson)
+        return if (why.isEmpty()) ok("connecting") else fail(why)
+    }
+    @JavascriptInterface fun glSend(json: String): String = if (json.length <= 400_000 && activity.live.sendJson(json)) ok("sent") else fail("not connected")
+    @JavascriptInterface fun glStop(): String { activity.live.stop(); return ok("stopped") }
+    @JavascriptInterface fun glHush(): String { activity.live.hush(); return ok("quiet") }
+    @JavascriptInterface fun glMic(on: String): String { activity.live.setMic(on == "true"); return ok("ok") }
+    @JavascriptInterface fun glStats(): String = activity.live.stats()
+
     // ---------- his voice fingerprint (stays on the phone) ----------
     @JavascriptInterface fun voiceStatus(): String = VoiceId.status(activity)
     @JavascriptInterface fun voiceDownload(): String { VoiceId.download(activity); return VoiceId.status(activity) }

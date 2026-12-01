@@ -12,7 +12,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal object SecretStore {
     private const val alias = "zenix_credentials_v1"
-    private val allowed = setOf("apikey", "orkey", "dgkey", "elkey", OpenAiAskActivity.SECRET)
+    private val allowed = setOf("apikey", "orkey", "dgkey", "elkey", "gmkey", OpenAiAskActivity.SECRET)
     @Synchronized private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(alias, null) as? SecretKey)?.let { return it }

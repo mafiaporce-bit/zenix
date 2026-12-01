@@ -98,3 +98,9 @@ Online/offline failover: ears, brain, voice and phone control each look after th
 ## Maps work again
 - The map inside Zenix now uses Esri's free dark map with labels (CARTO started asking for an API key, so the map showed "API KEY REQUIRED"). If Esri ever fails, standard OpenStreetMap (darkened) takes over by itself.
 - The map no longer appears on the Morning screen; it shows in Talk and Chat.
+
+## Live mode (Gemini Live), part 1
+- New optional Live mode: a live voice call with Google's Gemini (model gemini-3.8-live). She hears and speaks in one stream, so replies are fast and you can talk over her. Claude stays the brain for typed chat and whenever Live mode is off.
+- Turn it on with the "Live mode" switch on the Talk screen or in Settings → Live mode, where the Gemini key is saved (in the phone's key store; the page never hands the key over).
+- In a Live call she can use the same phone tools (alarms, calls, messages, maps, weather…) with the same safety rules, and Google Search for fresh facts.
+- The call reconnects by itself when Google closes a line (about every ten minutes), ends on "bye" / "stop", when you tap End chat, or after 40 quiet seconds, and its cost is added to the cost counter.

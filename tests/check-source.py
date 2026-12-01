@@ -49,7 +49,7 @@ class SourceChecks(unittest.TestCase):
 
     def test_credentials(self):
         self.assertIn('AndroidKeyStore', (K/'SecretStore.kt').read_text())
-        self.assertIn("const SECRET_KEYS = new Set(['apikey','orkey','dgkey','elkey'])", HTML)
+        self.assertIn("const SECRET_KEYS = new Set(['apikey','orkey','dgkey','elkey','gmkey'])", HTML)   # the Gemini key is protected the same way
         self.assertIn('fun secretGet', BRIDGE); self.assertIn('fun secretSet', BRIDGE)
 
     def test_no_keys_in_source(self):
