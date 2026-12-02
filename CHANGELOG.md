@@ -104,3 +104,9 @@ Online/offline failover: ears, brain, voice and phone control each look after th
 - Turn it on with the "Live mode" switch on the Talk screen or in Settings → Live mode, where the Gemini key is saved (in the phone's key store; the page never hands the key over).
 - In a Live call she can use the same phone tools (alarms, calls, messages, maps, weather…) with the same safety rules, and Google Search for fresh facts.
 - The call reconnects by itself when Google closes a line (about every ten minutes), ends on "bye" / "stop", when you tap End chat, or after 40 quiet seconds, and its cost is added to the cost counter.
+
+## Live mode (Gemini Live), part 2
+- Safety check done by the phone itself on a Live call: a message (or a reply from a notification) is held the first time, she reads back who it goes to and the exact words, and it is sent only after a clear "yes" said after the read-back. Different words than the ones read back are held again. A call is made when you said "call", or said yes when she asked; emergency numbers are never held.
+- Settings → Live mode (now in the everyday list): choose her Live voice (Kore, Aoede, Leda, Zephyr, Puck, Charon), "Let me talk over her" (turn off if she hears herself from the speaker), how long a quiet line stays open (20 / 40 / 90 s), Test key and Remove key.
+- Cost counter for Live chats (minutes and about how many dollars, plus the last chat). No Live chat runs longer than 30 minutes.
+- Check Zenix has a "Live mode (Gemini)" line, and Live status has a "Live mode" row (on a chat or not, last chat, cost, how many actions were held for a yes).
